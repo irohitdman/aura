@@ -7,7 +7,7 @@
   <meta name="description" content="A fast, full-screen Mac browser built for designers. Open sites like native apps, hover for your quick bar, jump with ⌘1–9, save websites and typefaces in one click, and write notes beside any page." />
   <meta name="theme-color" content="#FFFFFF" />
   <link rel="icon" type="image/png" href="site/assets/icon.png" />
-  <link rel="stylesheet" href="site/launch-v4.css?v=3" />
+  <link rel="stylesheet" href="site/launch-v4.css?v=4" />
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -358,42 +358,61 @@
     </section>
 
     <!-- ============================================================
-         WAITLIST CLOSE & FOOTER
+         WAITLIST & UNIFIED FOOTER — Halftone Moon Horizon (Aura DNA)
          ============================================================ -->
-    <section class="band band-dark band-close" id="waitlist">
-      <div class="container close-wrap">
-        <img src="site/assets/icon.png" alt="Aura" width="52" height="52" class="close-ic" />
-        <h2 class="t-close">Stop hunting for references. Keep them.</h2>
-        <p class="t-body dark-body">Private macOS beta for Apple Silicon. Invites go out weekly.</p>
-        <form class="wl-form wl-center" data-wl-form novalidate>
-          <div class="wl-row wl-row-dark">
-            <label class="sr-only" for="closeEmail">Email address</label>
-            <input id="closeEmail" type="email" name="email" placeholder="you@studio.com" autocomplete="email" required />
-            <button type="submit" class="btn-solid btn-invert">Request access</button>
-          </div>
-          <p class="wl-note mono dark-num" data-wl-msg>Invites go out weekly. No spam.</p>
-        </form>
-      </div>
-    </section>
   </main>
 
-  <footer class="footer">
+  <footer class="footer-unified" id="waitlist">
     <div class="container">
-      <div class="footer-mega" aria-hidden="true">Aura.</div>
-      <div class="footer-inner">
-        <div class="brand">
-          <img src="site/assets/icon.png" alt="" width="20" height="20" />
-          <span>Aura Browser</span>
+      <div class="ft-top">
+        <div class="ft-cta">
+          <div class="ft-brand-lockup">
+            <img src="site/assets/icon.png" alt="Aura" width="38" height="38" />
+            <span class="mono">Private macOS beta</span>
+          </div>
+          <h2 class="ft-headline">Stop hunting for references.<br />Keep them.</h2>
+          <form class="wl-form" data-wl-form novalidate>
+            <div class="wl-row wl-row-dark">
+              <label class="sr-only" for="closeEmail">Email address</label>
+              <input id="closeEmail" type="email" name="email" placeholder="you@studio.com" autocomplete="email" required />
+              <button type="submit" class="btn-solid btn-invert">Request access</button>
+            </div>
+            <p class="wl-note mono dark-num" data-wl-msg>Invites go out weekly. Apple Silicon. No spam.</p>
+          </form>
         </div>
-        <div class="footer-links mono">
-          <a href="#modes">Modes</a>
-          <a href="#organize">Spaces</a>
-          <a href="#split">Split</a>
-          <a href="#save">Save</a>
-          <a href="#library">Library</a>
-          <a href="#inspect">Inspect</a>
+
+        <div class="ft-cols">
+          <div class="ft-col">
+            <span class="ft-col-h mono">Explore</span>
+            <a href="#modes">Modes</a>
+            <a href="#organize">Spaces</a>
+            <a href="#split">Split &amp; Notes</a>
+            <a href="#save">Save (⌘S)</a>
+          </div>
+          <div class="ft-col">
+            <span class="ft-col-h mono">Intelligence</span>
+            <a href="#library">Visual Library</a>
+            <a href="#inspect">Inspect &amp; Ask</a>
+            <a href="#notes">FAQ</a>
+          </div>
+          <div class="ft-col">
+            <span class="ft-col-h mono">Aura</span>
+            <a href="https://github.com/irohitdman/aura" target="_blank" rel="noopener noreferrer">GitHub</a>
+            <a href="#notes">Local-first Privacy</a>
+            <a href="#hero">Back to top ↑</a>
+          </div>
         </div>
-        <span class="footer-copy mono">Local-first browser for designers · macOS</span>
+      </div>
+
+      <div class="ft-horizon" aria-hidden="true">
+        <div class="ft-dots"></div>
+        <span class="ft-earth"></span>
+      </div>
+
+      <div class="ft-bottom mono">
+        <span>Aura Browser</span>
+        <span>Built by Rohit · Chrome extensions &amp; Satori sync</span>
+        <span>macOS Apple Silicon</span>
       </div>
     </div>
   </footer>

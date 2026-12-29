@@ -262,39 +262,94 @@ button, a, input { font: inherit; color: inherit; }
 .faq details[open] summary::after { content: "−"; }
 .faq p { margin: 0 0 18px; font-size: 14.5px; color: var(--muted); }
 
-/* CLOSE & FOOTER */
-.band-close { padding: 112px 0; border-bottom: 0; }
-.close-wrap { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 16px; }
-.close-ic { border-radius: 12px; }
-.wl-center { align-items: center; margin-top: 10px; width: 100%; }
-
-.footer { background: var(--dark); color: var(--dark-ink); border-top: 1px solid var(--dark-rule); padding: 48px 0 32px; overflow: hidden; }
-.footer-mega {
-  font-size: clamp(6rem, 22vw, 19rem);
-  font-weight: 700;
-  line-height: 0.84;
-  letter-spacing: -0.06em;
-  color: #ffffff;
-  margin: 0 0 40px -0.04em;
-  user-select: none;
+/* UNIFIED FOOTER — Aura halftone moon horizon motif */
+.footer-unified {
+  background: var(--dark);
+  color: var(--dark-ink);
+  padding: 96px 0 36px;
+  overflow: hidden;
 }
-.footer-inner { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; padding-top: 24px; border-top: 1px solid var(--dark-rule); }
-.footer-links { display: flex; gap: 20px; font-size: 12px; }
-.footer-links a { text-decoration: none; color: var(--dark-muted); }
-.footer-links a:hover { color: #fff; }
-.footer-copy { font-size: 12px; color: #737373; }
+.ft-top {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 56px;
+  align-items: start;
+}
+.ft-cta { display: flex; flex-direction: column; gap: 20px; }
+.ft-brand-lockup { display: inline-flex; align-items: center; gap: 12px; font-size: 12px; color: #8c8c8c; }
+.ft-brand-lockup img { border-radius: 9px; box-shadow: 0 0 0 1px rgba(255,255,255,0.12); }
+.ft-headline {
+  margin: 0;
+  font-size: clamp(2.1rem, 4vw, 3.4rem);
+  line-height: 1.03;
+  letter-spacing: -0.04em;
+  font-weight: 600;
+  color: #ffffff;
+}
+.ft-cols {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 24px;
+  padding-top: 8px;
+}
+.ft-col { display: flex; flex-direction: column; gap: 10px; }
+.ft-col-h { font-size: 11px; color: #6f6f6f; margin-bottom: 4px; }
+.ft-col a { text-decoration: none; font-size: 14px; color: #d4d4d4; transition: color 120ms ease; }
+.ft-col a:hover { color: #ffffff; }
+
+/* Signature printed halftone moon curve + single pale Earth dot (#9EB8D9) */
+.ft-horizon {
+  position: relative;
+  height: 170px;
+  margin-top: 64px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--dark-rule);
+}
+.ft-dots {
+  position: absolute;
+  left: -10%;
+  right: -10%;
+  bottom: -260px;
+  height: 410px;
+  border-radius: 50%;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.34) 1.5px, transparent 1.6px);
+  background-size: 14px 14px;
+  -webkit-mask-image: radial-gradient(50% 62% at 50% 100%, #000 32%, transparent 78%);
+  mask-image: radial-gradient(50% 62% at 50% 100%, #000 32%, transparent 78%);
+}
+.ft-earth {
+  position: absolute;
+  left: 50%;
+  bottom: 92px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  transform: translateX(-50%);
+  background: #9eb8d9;
+  box-shadow: 0 0 22px 6px rgba(158, 184, 217, 0.42);
+}
+
+.ft-bottom {
+  padding-top: 22px;
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 11.5px;
+  color: #7a7a7a;
+}
 
 /* RESPONSIVE */
 @media (max-width: 1024px) {
   .nav-links { display: none; }
-  .hero-top, .modes-grid, .maker-grid, .extract-grid, .grid-2 { grid-template-columns: 1fr; }
+  .hero-top, .modes-grid, .maker-grid, .extract-grid, .grid-2, .ft-top { grid-template-columns: 1fr; }
   .band-head, .band-head-split { grid-template-columns: 1fr; gap: 12px; }
   .grid-3 { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 720px) {
   .container { width: calc(100% - 32px); }
   .band { padding: 60px 0; }
-  .grid-3, .swatches, .lib-meta-strip { grid-template-columns: 1fr; }
+  .grid-3, .swatches, .lib-meta-strip, .ft-cols { grid-template-columns: 1fr; }
   .wl-row { flex-direction: column; border: 0; gap: 8px; }
   .wl-row input, .wl-row button { border: 1px solid var(--ink); border-radius: 3px; width: 100%; }
   .wl-row-dark input, .wl-row-dark button { border-color: #404040; }
