@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Note</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="note.css">
+</head>
+<body>
+<div class="note-shell">
+  <header class="note-bar">
+    <div class="note-crumb">
+      <span>Note</span>
+      <span>/</span>
+      <b id="crumbTitle">Untitled note</b>
+    </div>
+    <div class="fmt-pill" role="toolbar" aria-label="Formatting">
+      <button class="fmt-btn" type="button" data-cmd="heading" title="Toggle heading (H2)">Aa</button>
+      <button class="fmt-btn b" type="button" data-cmd="bold" title="Bold (⌘B)">B</button>
+      <button class="fmt-btn i" type="button" data-cmd="italic" title="Italic (⌘I)">I</button>
+      <button class="fmt-btn u" type="button" data-cmd="underline" title="Underline (⌘U)">U</button>
+      <button class="fmt-btn s" type="button" data-cmd="strike" title="Strikethrough">S</button>
+      <span class="fmt-sep" aria-hidden="true"></span>
+      <button class="fmt-btn" type="button" data-cmd="bullet" title="Bullet list (⌘⇧8)" aria-label="Bullet list">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="7" r="1.2" fill="currentColor" stroke="none"/><line x1="10" y1="7" x2="20" y2="7"/><circle cx="5" cy="12" r="1.2" fill="currentColor" stroke="none"/><line x1="10" y1="12" x2="20" y2="12"/><circle cx="5" cy="17" r="1.2" fill="currentColor" stroke="none"/><line x1="10" y1="17" x2="20" y2="17"/></svg>
+      </button>
+      <button class="fmt-btn num" type="button" data-cmd="ordered" title="Numbered list (⌘⇧7)" aria-label="Numbered list">1.</button>
+      <button class="fmt-btn" type="button" data-cmd="check" title="Checklist item" aria-label="Insert checklist item">☑</button>
+      <span class="fmt-sep" aria-hidden="true"></span>
+      <button class="fmt-btn q" type="button" data-cmd="quote" title="Quote" aria-label="Quote">”</button>
+      <button class="fmt-btn code" type="button" data-cmd="code" title="Inline code" aria-label="Inline code">&lt;/&gt;</button>
+      <button class="fmt-btn" type="button" data-cmd="link" title="Insert link (⌘K)" aria-label="Insert link">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l2-2a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7.5-.5l-2 2a5 5 0 0 0 7 7l1-1"/></svg>
+      </button>
+    </div>
+    <button class="note-save" type="button" id="saveBtn">Saved</button>
+  </header>
+
+  <div class="link-pop" id="linkPop" hidden>
+    <input type="text" id="linkInput" placeholder="Paste URL (e.g. https://linear.app)" autocomplete="off" spellcheck="false">
+    <button type="button" class="lp-btn" id="linkCancel">Cancel</button>
+    <button type="button" class="lp-btn pri" id="linkApply">Apply</button>
+  </div>
+
+  <main class="note-scroll">
+    <div class="note-inner">
+      <input class="note-title" id="noteTitle" type="text" placeholder="Untitled note" autocomplete="off" spellcheck="true">
+      <div class="note-editor" id="noteEditor" contenteditable="true" spellcheck="true" data-placeholder="Start writing… Use the bar above for headings, bold, underline, bullet or numbered lists, checklists, quotes, code, or links."></div>
+    </div>
+  </main>
+
+  <footer class="note-foot">
+    <span id="statusText">Auto-saved locally</span>
+    <div style="display:flex;align-items:center;gap:6px;">
+      <button type="button" id="newNoteBtn">+ New note</button>
+      <button type="button" id="copyNoteBtn">Copy Note</button>
+    </div>
+  </footer>
+</div>
+<script src="common.js"></script>
+<script src="note.js"></script>
+</body>
+</html>

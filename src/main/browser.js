@@ -8,14 +8,14 @@ const { READ_LOOK, PICK_TYPE, PICK_AREA, PICK_COLOUR, PICK_ILLUSTRATION, PICK_IM
 const { lookToCss, KINDS } = require('./library');
 const { classifyWebsite, WEBSITE_CATEGORIES, typefaceProfile, resolveTypefaceProfile, enrichFaces } = require('./typefaces');
 const { computeSplitFrames } = require('./split');
-const { askAi, buildSelectionPrompt, buildPageSummaryPrompt, DEFAULT_MODELS, classifyAssetWithAi } = require('./ai');
+const { askAi, transcribeAudio, buildSelectionPrompt, buildPageSummaryPrompt, DEFAULT_MODELS, classifyAssetWithAi } = require('./ai');
 const { PipManager } = require('./pip');
 
 const ROOT = path.join(__dirname, '..', '..');
 const SRC = path.join(__dirname, '..');
-const SIDEBAR_W = 252, SIDEBAR_OVERLAY_W = 272, STRIP_W = 60, BAR_H = 40, PANEL_W = 340, GAP = 10;
+const SIDEBAR_W = 276, SIDEBAR_OVERLAY_W = 276, STRIP_W = 60, BAR_H = 40, PANEL_W = 340, GAP = 10;
 const NEWTAB = 'aura://newtab/';
-const INTERNAL_TITLES = { newtab: 'Daily', welcome: 'Welcome', library: 'Library', history: 'History', downloads: 'Downloads', settings: 'Settings', error: 'Page didn’t load' };
+const INTERNAL_TITLES = { newtab: 'Daily', welcome: 'Welcome', library: 'Library', history: 'History', downloads: 'Downloads', settings: 'Settings', note: 'Note', error: 'Page didn’t load' };
 
 class Browser {
   constructor(ctx) {
@@ -23,7 +23,7 @@ class Browser {
     this.d = this.state.data;
     this.tabs = new Map();       // item id -> { view, space, loading, audible, look, find }
     this.sessions = new Map();   // space id -> session
-    this.rt = { overlay: false, revealSide: false, revealW: 0, revealBar: false, revealLights: false, flash: null, downloadsActive: 0, focusAddress: 0, aura: null };
+    this.rt = { overlay: false, revealSide: false, revealRight: false, rightAddOpen: false, revealW: 0, revealBar: false, revealLights: false, flash: null, downloadsActive: 0, focusAddress: 0, aura: null };
     this.pip = new PipManager({
       onFocusTab: (id) => {
         if (id) this.activate(id);
@@ -259,8 +259,10 @@ class Browser {
       clearTimeout(this.pushTimer);
       clearTimeout(this.flashTimer);
       clearTimeout(this.revealHideTimer);
+      clearTimeout(this.rightHideTimer);
       clearTimeout(this._shellTopTimer);
       clearInterval(this.edgeTimer);
+      clearInterval(this.rightEdgeTimer);
       clearInterval(this.revealTimer);
       clearInterval(this.splitDragTimer);
       clearInterval(this.idleTimer);
@@ -276,6 +278,7 @@ class Browser {
     else this.activate(cur.activeId);
     this.layout();
     this.syncEdgeWatch();
+    this.syncRightEdgeWatch();
     this.idleTimer = setInterval(() => this.sleepIdleTabs(), 60000);
   }
 
@@ -289,7 +292,7 @@ class Browser {
 
   sidebarWidth() {
     const w = Number(this.d && this.d.ui && this.d.ui.sidebarW);
-    return w ? Math.max(200, Math.min(440, Math.round(w))) : SIDEBAR_W;
+    return w ? Math.max(220, Math.min(440, Math.round(w))) : SIDEBAR_W;
   }
 
   // Where the page sits. Panels push the page aside; Split View shows two panes side-by-side.
@@ -311,7 +314,8 @@ class Browser {
     const [W, H] = this.win.getContentSize();
     const isOverlay = !!this.rt.overlay;
     const isRevealOverlay = !!(this.rt.revealSide && this.d.ui.toolbar === false && !isOverlay);
-    const keepShellOnTop = isOverlay || isRevealOverlay || !!this._hidingRevealOverlay;
+    const isRightRevealOverlay = !!((this.rt.revealRight || this.rt.rightAddOpen || this._hidingRightOverlay) && !isOverlay);
+    const keepShellOnTop = isOverlay || isRevealOverlay || isRightRevealOverlay || !!this._hidingRevealOverlay;
     this.shell.setBounds({ x: 0, y: 0, width: W, height: H });
     const f = this.frame();
     const cur = this.current();
@@ -362,7 +366,7 @@ class Browser {
         } else {
           this._shellTopTimer = setTimeout(() => {
             if (!this.win || this.win.isDestroyed()) return;
-            if (!this.rt.overlay && !(this.rt.revealSide && this.d.ui.toolbar === false)) return;
+            if (!this.rt.overlay && !(this.rt.revealSide && this.d.ui.toolbar === false) && !this.rt.revealRight && !this.rt.rightAddOpen) return;
             this._shellOnTop = true;
             this.win.contentView.addChildView(this.shell);
           }, 24);
@@ -416,51 +420,94 @@ class Browser {
     }, 16);
   }
 
-  // Hide mode: point at the left edge to reveal the sidebar; stop polling when not hidden to save CPU/RAM.
+  // Unified edge-hover watcher: checks left edge (when sidebar is hidden) and right edge
+  // (+ Add CTA) on a single 80ms timer, pausing automatically when Aura isn't focused.
   syncEdgeWatch() {
     clearInterval(this.edgeTimer);
     this.edgeTimer = null;
+    clearInterval(this.rightEdgeTimer);
+    this.rightEdgeTimer = null;
     if (this.d.ui.sidebar !== 'hidden') {
       clearInterval(this.revealTimer);
       this.revealTimer = null;
       if (this.rt.revealSide || this.rt.revealW) { this.rt.revealSide = false; this.rt.revealW = 0; if (!this.rt.overlay) this.rt.still = null; this.layout(true); }
-      return;
     }
     let leftAt = 0;
+    let rightLeftAt = 0;
     this.edgeTimer = setInterval(() => {
       if (!this.win || this.win.isMinimized() || !this.win.isVisible()) return;
-      if (this.d.ui.sidebar !== 'hidden') { this.syncEdgeWatch(); return; }
+      if (this.rt.overlay) return;
+      if (!this.win.isFocused() && !this.rt.revealSide && !this.rt.revealRight && !this.rt.rightAddOpen) return;
       const p = screen.getCursorScreenPoint();
       const b = this.win.getContentBounds();
-      const inside = p.x >= b.x - 2 && p.x <= b.x + b.width && p.y >= b.y - 2 && p.y <= b.y + b.height;
+      const inside = p.x >= b.x - 2 && p.x <= b.x + b.width + 2 && p.y >= b.y - 2 && p.y <= b.y + b.height + 2;
       const x = p.x - b.x;
-      let side = this.rt.revealSide;
-      const hoverW = (this.d.ui.toolbar === false ? SIDEBAR_OVERLAY_W : this.sidebarWidth()) + 24;
-      if (inside && x <= 14) { side = true; leftAt = 0; }
-      else if (side && (x > hoverW || !inside)) { if (!leftAt) leftAt = Date.now(); if (Date.now() - leftAt > 220) side = false; }
-      else leftAt = 0;
-      if (this.rt.overlay) return;
-      if (side !== this.rt.revealSide) {
-        if (!side) this.rt.still = null;
-        if (this.d.ui.toolbar === false) {
-          clearTimeout(this.revealHideTimer);
-          this.rt.revealSide = side;
-          if (side) {
+      const y = p.y - b.y;
+      const now = Date.now();
+
+      // Left edge: hover-reveal sidebar when hidden
+      if (this.d.ui.sidebar === 'hidden') {
+        let side = this.rt.revealSide;
+        const hoverW = (this.d.ui.toolbar === false ? SIDEBAR_OVERLAY_W : this.sidebarWidth()) + 24;
+        if (inside && x <= 14) { side = true; leftAt = 0; }
+        else if (side && (x > hoverW || !inside)) {
+          if (!leftAt) leftAt = now;
+          if (now - leftAt > 220) side = false;
+        } else leftAt = 0;
+        if (side !== this.rt.revealSide) {
+          if (!side) this.rt.still = null;
+          if (this.d.ui.toolbar === false) {
+            clearTimeout(this.revealHideTimer);
+            this.rt.revealSide = side;
             this._hidingRevealOverlay = false;
             this.layout(true);
           } else {
-            this._hidingRevealOverlay = true;
-            this.push(true);
-            this.revealHideTimer = setTimeout(() => {
-              this._hidingRevealOverlay = false;
-              this.layout(true);
-            }, 220);
+            this.animateReveal(side);
           }
-        } else {
-          this.animateReveal(side);
         }
       }
-    }, 50);
+
+      // Right edge: hover-reveal bottom-right "+ Add" CTA (unless right panel is open)
+      if (this.d.ui.panel) {
+        if (this.rt.revealRight || this.rt.rightAddOpen) {
+          this.rt.revealRight = false;
+          this.rt.rightAddOpen = false;
+          this._hidingRightOverlay = false;
+          this.layout(true);
+        }
+        return;
+      }
+      let right = !!this.rt.revealRight;
+      const onRightEdge = inside && x >= b.width - 14;
+      const inZone = inside && (x >= b.width - 28 || (x >= b.width - 280 && y >= b.height - 230));
+      if (onRightEdge || this.rt.rightAddOpen) { right = true; rightLeftAt = 0; }
+      else if (right && !inZone) {
+        if (!rightLeftAt) rightLeftAt = now;
+        if (now - rightLeftAt > 240) right = false;
+      } else rightLeftAt = 0;
+      if (right !== !!this.rt.revealRight) {
+        clearTimeout(this.rightHideTimer);
+        this.rt.revealRight = right;
+        this._hidingRightOverlay = false;
+        this.layout(true);
+      }
+    }, 80);
+  }
+
+  syncRightEdgeWatch() {
+    this.syncEdgeWatch();
+  }
+
+  toggleRightAdd() {
+    this.rt.rightAddOpen = !this.rt.rightAddOpen;
+    if (this.rt.rightAddOpen) this.rt.revealRight = true;
+    this.layout(true);
+  }
+
+  closeRightAdd() {
+    if (!this.rt.rightAddOpen && !this.rt.revealRight) return;
+    this.rt.rightAddOpen = false;
+    this.layout(true);
   }
 
   // Sleep background tabs idle > 10 minutes to reduce Chromium renderer RAM.
@@ -561,7 +608,16 @@ class Browser {
   }
 
   newTab({ url, focus = true, after, background, openerId } = {}) {
-    const item = { id: uid('t'), url: url || NEWTAB, title: url ? url.replace(/^https?:\/\/(www\.)?/, '') : 'Daily', fav: null, ts: Date.now(), ...(openerId ? { openerId } : {}) };
+    const targetUrl = url || NEWTAB;
+    if (targetUrl === NEWTAB && !background && !after) {
+      const existing = this.orderedItems(this.d.active).find(i => i.url === NEWTAB);
+      if (existing) {
+        this.activate(existing.id);
+        if (focus) this.rt.focusDaily = Date.now();
+        return existing;
+      }
+    }
+    const item = { id: uid('t'), url: targetUrl, title: url ? url.replace(/^https?:\/\/(www\.)?/, '') : 'Daily', fav: null, ts: Date.now(), ...(openerId ? { openerId } : {}) };
     const sp = this.sp();
     if (after) {
       const l = this.locate(after, this.d.active);
@@ -799,6 +855,99 @@ class Browser {
     sp.activeId = id;
     this.state.save();
     this.layout();
+  }
+
+  openNoteInSplit() {
+    const cur = this.current();
+    const noteId = 'n' + Date.now().toString(36);
+    const noteItem = this.newTab({ focus: false, url: 'aura://note/?id=' + noteId });
+    this.rt.rightAddOpen = false;
+    this.rt.revealRight = false;
+    this._hidingRightOverlay = false;
+    if (cur && noteItem && cur.id !== noteItem.id) {
+      const sp = this.sp();
+      sp.split = [cur.id, noteItem.id];
+      sp.activeId = noteItem.id;
+      this.state.save();
+      this.layout(true);
+    } else if (noteItem) {
+      this.activate(noteItem.id);
+    }
+  }
+
+  openWebpageInSplit() {
+    const cur = this.current();
+    const nextItem = this.newTab({ focus: false, url: NEWTAB });
+    this.rt.rightAddOpen = false;
+    this.rt.revealRight = false;
+    this._hidingRightOverlay = false;
+    if (cur && nextItem && cur.id !== nextItem.id) {
+      const sp = this.sp();
+      sp.split = [cur.id, nextItem.id];
+      sp.activeId = nextItem.id;
+      this.state.save();
+      this.layout(true);
+    } else if (nextItem) {
+      this.activate(nextItem.id);
+    }
+  }
+
+  saveAuraReplyAsNote(idx) {
+    const a = this.rt.aura;
+    const msgs = (a && Array.isArray(a.messages)) ? a.messages : [];
+    const m = msgs[idx];
+    if (!m || !m.text) return;
+    const cur = this.current();
+    const pageTitle = ((a && a.title) || (cur && cur.title) || 'AI Note').trim();
+    const shortTitle = pageTitle.length > 42 ? pageTitle.slice(0, 42).trim() + '…' : pageTitle;
+    const title = shortTitle + ' — Aura Note';
+    const srcUrl = (a && a.url) || (cur && cur.url) || '';
+    const esc = (s) => String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const bodyHtml = String(m.text)
+      .split(/\n{2,}/)
+      .map(block => {
+        const trimmed = block.trim();
+        if (!trimmed) return '';
+        const formatted = esc(trimmed)
+          .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+          .replace(/\n/g, '<br>');
+        return '<p>' + formatted + '</p>';
+      })
+      .filter(Boolean)
+      .join('');
+    const sourceHtml = /^https?:\/\//i.test(srcUrl)
+      ? `<p><a href="${esc(srcUrl)}">${esc(pageTitle)}</a></p>`
+      : '';
+    const html = sourceHtml + bodyHtml;
+    const noteId = 'n' + Date.now().toString(36);
+    const noteItem = this.newTab({ focus: false, url: 'aura://note/?id=' + noteId });
+    this.d.ui.panel = false;
+    this.rt.rightAddOpen = false;
+    this.rt.revealRight = false;
+    this._hidingRightOverlay = false;
+    const payload = { id: noteId, title, html, updatedAt: Date.now() };
+    const spCur = this.space();
+    this.library.upsertNote({ noteId, title, html, spaceId: spCur ? spCur.id : '', spaceName: spCur ? spCur.name : '' });
+    this.broadcastInternal('library');
+    const sp = this.sp();
+    if (cur && noteItem && cur.id !== noteItem.id) {
+      sp.split = [cur.id, noteItem.id];
+      sp.activeId = noteItem.id;
+      this.state.save();
+      this.layout(true);
+    } else if (noteItem) {
+      this.activate(noteItem.id);
+    }
+    const tObj = noteItem ? this.tabs.get(noteItem.id) : null;
+    if (tObj && tObj.view && tObj.view.webContents) {
+      const wc = tObj.view.webContents;
+      const inject = () => {
+        const code = `(function(){try{const p=${JSON.stringify(payload)};localStorage.setItem('aura_note_'+p.id,JSON.stringify(p));const t=document.getElementById('noteTitle'),e=document.getElementById('noteEditor'),c=document.getElementById('crumbTitle');if(t){t.value=p.title;t.focus();t.select();}if(e)e.innerHTML=p.html;if(c)c.textContent=p.title;document.title=p.title;}catch(_){}})();`;
+        wc.executeJavaScript(code).catch(() => {});
+      };
+      if (wc.isLoading()) wc.once('did-finish-load', inject);
+      else inject();
+    }
   }
 
   setSplitRatio(ratio) {
@@ -1210,6 +1359,11 @@ class Browser {
     const base = { url, title: wc.getTitle() || cur.title, host: new URL(url).hostname.replace(/^www\./, ''), spaceId: sp.id, spaceName: sp.name, fav: cur.fav };
     try {
       if (kind === 'website' || kind === 'look') {
+        const dup = this.library.findDuplicate({ kind: 'website', url });
+        if (dup) {
+          this.flash({ icon: 'info', title: 'Already in Library', text: dup.title || dup.host || base.host, actions: [['Open', 'open:aura://library/#website:' + dup.id]] }, 4200);
+          return;
+        }
         const look = await this.readLook(t).catch(() => t.look);
         const image = await wc.capturePage();
         const website = classifyWebsite({ url, host: base.host, title: base.title, description: look && look.description, look, madeBy: look && look.madeBy });
@@ -1252,6 +1406,11 @@ class Browser {
         const item = await wc.executeJavaScript(PICK_IMAGE, true);
         this.unflash();
         if (!item) return;
+        const dupImg = this.library.findDuplicate({ kind: 'image', image: { src: item.src } });
+        if (dupImg) {
+          this.flash({ icon: 'info', title: 'Already in Library', text: dupImg.title || base.host, actions: [['Open', 'open:aura://library/#image:' + dupImg.id]] }, 4200);
+          return;
+        }
         await new Promise(r => setTimeout(r, 60));
         const r = item.rect;
         const image = await wc.capturePage({ x: Math.round(r.x), y: Math.round(r.y), width: Math.max(16, Math.round(r.width)), height: Math.max(16, Math.round(r.height)) });
@@ -1283,6 +1442,11 @@ class Browser {
         if (!hex) return;
         const up = hex.toUpperCase();
         clipboard.writeText(up);
+        const dupCol = this.library.findDuplicate({ kind: 'colour', colour: up });
+        if (dupCol) {
+          this.flash({ icon: 'info', title: 'Already in Library', text: `Copied ${up} · already saved`, actions: [['Open', 'open:aura://library/#colour:' + dupCol.id]] }, 4200);
+          return;
+        }
         const look = t.look || await this.readLook(t).catch(() => null);
         let cssVar = '';
         if (look && look.vars) {
@@ -1303,6 +1467,11 @@ class Browser {
         const item = await wc.executeJavaScript(PICK_ILLUSTRATION, true);
         this.unflash();
         if (!item) return;
+        const dupIll = this.library.findDuplicate({ kind: 'illustration', illustration: { src: item.src || '', svgMarkup: item.svgMarkup || '' } });
+        if (dupIll) {
+          this.flash({ icon: 'info', title: 'Already in Library', text: dupIll.title || base.host, actions: [['Open', 'open:aura://library/#illustration:' + dupIll.id]] }, 4200);
+          return;
+        }
         await new Promise(r => setTimeout(r, 60));
         const r = item.rect;
         const image = await wc.capturePage({ x: Math.round(r.x), y: Math.round(r.y), width: Math.max(16, Math.round(r.width)), height: Math.max(16, Math.round(r.height)) });
@@ -1434,14 +1603,60 @@ class Browser {
       saved.push(rec);
       void this.tagSaveWithAi(rec).catch(() => {});
     }
+    // Also sync the captured typeface pair to local Satori desktop app if it is running.
+    let satoriSaved = false;
+    if (chosen.length) {
+      try {
+        const primary = chosen[0];
+        const secondary = chosen[1] || chosen[0];
+        const host = (() => {
+          try { return new URL(ctx.base.url).hostname.replace(/^www\./, ''); } catch (_) { return ctx.base.host || ''; }
+        })();
+        const ctrl = new AbortController();
+        const tmr = setTimeout(() => ctrl.abort(), 2200);
+        const res = await fetch('http://127.0.0.1:41900/api/capture', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: ctrl.signal,
+          body: JSON.stringify({
+            source: 'AURA',
+            url: ctx.base.url || '',
+            domain: host,
+            primaryName: primary.family,
+            primaryStack: primary.stack || primary.family,
+            primarySize: Math.round(Number(primary.size) || 32),
+            primaryWeight: parseInt(primary.weight, 10) || 400,
+            primaryTracking: '0em',
+            headline: (primary.sample || ctx.base.title || host).slice(0, 90),
+            secondaryName: secondary.family,
+            secondaryStack: secondary.stack || secondary.family,
+            snippet: (secondary.sample || 'Captured from Aura Save Typography.').slice(0, 140)
+          })
+        });
+        clearTimeout(tmr);
+        if (res.ok) satoriSaved = true;
+      } catch (_) {}
+    }
+
     this.broadcastInternal('library');
+    const suffix = satoriSaved ? ' · + Satori' : '';
     if (saved.length === 1) {
-      this.flashSaved(saved[0]);
+      if (satoriSaved) {
+        this.flash(Object.assign({
+          icon: 'check',
+          title: saved[0].title + ' saved' + suffix,
+          text: 'Added to Aura Library and Satori.',
+          actions: [['Library', 'open:aura://library/#type:' + saved[0].id]],
+          saved: true
+        }, this._toastCollectionsMeta([saved[0].id], 'type')), 6000);
+      } else {
+        this.flashSaved(saved[0]);
+      }
     } else if (saved.length > 1) {
       const ids = saved.map(r => r.id);
       this.flash(Object.assign({
         icon: 'check',
-        title: `${saved.length} typefaces saved`,
+        title: `${saved.length} typefaces saved${suffix}`,
         text: saved.map(r => r.title).join(', '),
         actions: [['Library', 'open:aura://library/#type:' + ids[0]], ['Undo', 'undo-save:' + ids.join(',')]],
         saved: true
@@ -1472,7 +1687,7 @@ class Browser {
     if (!rec) return { ok: false, error: 'Saved item not found.' };
     const ai = this.d.settings && this.d.settings.ai;
     if (!ai || !String(ai.apiKey || '').trim()) {
-      return { ok: false, error: 'Add an AI API key in Settings → AI & Aura Farming to enable AI tagging.' };
+      return { ok: false, error: 'Add an AI API key in Settings → Aura AI to enable AI tagging.' };
     }
     const imageDataUrl = this._readSavePreviewDataUrl(rec.id);
     const customCats = Array.isArray(this.d.settings && this.d.settings.customCategories) ? this.d.settings.customCategories : [];
@@ -1686,6 +1901,18 @@ class Browser {
     this.push(true);
   }
 
+  async auraTranscribe(audioBase64, mimeType) {
+    const ai = this.d.settings.ai || {};
+    const apiKey = String(ai.apiKey || '').trim();
+    const model = ai.provider === 'gemini' ? ai.model : '';
+    try {
+      const text = await transcribeAudio({ apiKey, model, audioBase64, mimeType });
+      return { ok: true, text };
+    } catch (err) {
+      return { ok: false, error: (err && err.message) || 'Voice transcription failed.' };
+    }
+  }
+
   async auraFarm(question = '', opts = {}) {
     const t = this.currentTab();
     const cur = this.current();
@@ -1724,11 +1951,21 @@ class Browser {
     try {
       let pageText = '';
       if (t && !t.view.webContents.isDestroyed()) {
-        pageText = await t.view.webContents.executeJavaScript('document.body ? document.body.innerText.slice(0, 12000) : ""', false).catch(() => '');
+        pageText = await t.view.webContents.executeJavaScript('document.body ? document.body.innerText.slice(0, 6000) : ""', false).catch(() => '');
       }
       const { system, prompt } = buildPageSummaryPrompt(cur && cur.title, cur && cur.url, pageText || (cur && cur.url) || '', cleanQ, priorTurns);
-      const result = await askAi({ provider: ai.provider, model: activeModel, apiKey: ai.apiKey, system, prompt });
-      const nextMsgs = [...messages, { id: 'a_' + Date.now(), role: 'assistant', text: result, model: activeModel, ts: Date.now() }];
+      const replyId = 'a_' + Date.now();
+      let lastPush = 0;
+      const onChunk = (partial) => {
+        const now = Date.now();
+        if (now - lastPush < 45) return;
+        lastPush = now;
+        const liveMsgs = [...messages, { id: replyId, role: 'assistant', text: partial, model: activeModel, ts: now }];
+        this.rt.aura = Object.assign({}, this.rt.aura, { loading: false, messages: liveMsgs, result: partial, error: '' });
+        this.push(true);
+      };
+      const result = await askAi({ provider: ai.provider, model: activeModel, apiKey: ai.apiKey, system, prompt, onChunk });
+      const nextMsgs = [...messages, { id: replyId, role: 'assistant', text: result, model: activeModel, ts: Date.now() }];
       this.rt.aura = Object.assign({}, this.rt.aura, { loading: false, messages: nextMsgs, result, error: '' });
     } catch (e) {
       const errMsg = e.message || 'AI request failed';
@@ -1766,8 +2003,18 @@ class Browser {
     this.push(true);
     try {
       const { system, prompt } = buildSelectionPrompt(action, clean, ai.translateTo || 'English');
-      const result = await askAi({ provider: ai.provider, model: activeModel, apiKey: ai.apiKey, system, prompt });
-      const nextMsgs = [...messages, { id: 'a_' + Date.now(), role: 'assistant', text: result, model: activeModel, ts: Date.now() }];
+      const replyId = 'a_' + Date.now();
+      let lastPush = 0;
+      const onChunk = (partial) => {
+        const now = Date.now();
+        if (now - lastPush < 45) return;
+        lastPush = now;
+        const liveMsgs = [...messages, { id: replyId, role: 'assistant', text: partial, model: activeModel, ts: now }];
+        this.rt.aura = Object.assign({}, this.rt.aura, { loading: false, messages: liveMsgs, result: partial, error: '' });
+        this.push(true);
+      };
+      const result = await askAi({ provider: ai.provider, model: activeModel, apiKey: ai.apiKey, system, prompt, onChunk });
+      const nextMsgs = [...messages, { id: replyId, role: 'assistant', text: result, model: activeModel, ts: Date.now() }];
       this.rt.aura = Object.assign({}, this.rt.aura, { loading: false, messages: nextMsgs, result, error: '' });
     } catch (e) {
       const errMsg = e.message || 'AI request failed';
@@ -1815,7 +2062,7 @@ class Browser {
       split: this.activeSplit(), splitRatio: sp.splitRatio || 0.5,
       ui: this.d.ui, settings: { search: this.d.settings.search, searchName: (SEARCH[this.d.settings.search] || SEARCH.google).name, aiConfigured: !!(this.d.settings.ai && this.d.settings.ai.apiKey) },
       theme: this.theme(), frame: f, full: this.win && this.win.isFullScreen(),
-      rt: { overlay: this.rt.overlay, still: this.rt.overlay ? this.rt.still : null, revealSide: this.rt.revealSide, hidingReveal: !!this._hidingRevealOverlay, revealBar: this.rt.revealBar, revealLights: this.rt.revealLights, flash: this.rt.flash, downloads: this.rt.downloadsActive, renameFolder: this.rt.renameFolder, focusDaily: this.rt.focusDaily, aura: this.rt.aura, splitDragging: !!this.rt.splitDragging, picking: !!this.rt.picking, pickedCode: this.rt.pickedCode || null },
+      rt: { overlay: this.rt.overlay, still: this.rt.overlay ? this.rt.still : null, revealSide: this.rt.revealSide, hidingReveal: !!this._hidingRevealOverlay, revealRight: !!this.rt.revealRight, hidingRight: !!this._hidingRightOverlay, rightAddOpen: !!this.rt.rightAddOpen, revealBar: this.rt.revealBar, revealLights: this.rt.revealLights, flash: this.rt.flash, downloads: this.rt.downloadsActive, renameFolder: this.rt.renameFolder, focusDaily: this.rt.focusDaily, aura: this.rt.aura, splitDragging: !!this.rt.splitDragging, picking: !!this.rt.picking, pickedCode: this.rt.pickedCode || null },
       page: cur ? {
         id: cur.id, url: wc ? wc.getURL() || cur.url : cur.url, title: cur.title,
         back: this.canGoBack(cur, wc), fwd: !!(wc && wc.navigationHistory.canGoForward()),
@@ -1824,7 +2071,8 @@ class Browser {
         secure: /^https:/.test(cur.url),
         savedLook: !!(wc && this.library.all().some(x => (x.kind === 'website' || x.kind === 'look') && x.url === wc.getURL()))
       } : null,
-      icons: SPACE_ICONS, colours: Object.keys(SPACE_COLOURS), saves: this.library.all().length
+      icons: SPACE_ICONS, colours: Object.keys(SPACE_COLOURS), saves: this.library.all().length,
+      extCount: (this.d.settings.extensions || []).length
     };
   }
 
@@ -1843,36 +2091,51 @@ class Browser {
     if (s) {
       const url = toUrl(s, this.d.settings.search);
       const isSearch = url && url.startsWith((SEARCH[this.d.settings.search] || SEARCH.google).url.split('%s')[0]);
-      const histMatches = this.history.suggest(s, 12);
-      // Promote top domain match from history (e.g. typing "youtube" -> youtube.com/ at top)
+      // Promote top frequently-visited domain (including subdomains like in.pinterest.com for "pinte" or youtube.com for "yo")
       if (isSearch && !/[\s./:]/.test(s)) {
-        const hostScore = (u) => {
-          try {
-            const p = new URL(u);
-            const h = p.hostname.replace(/^www\./, '').toLowerCase();
-            if (!h.startsWith(low)) return 9999;
-            return (p.pathname === '/' && !p.search ? 0 : 100) + h.length + p.pathname.length;
-          } catch (_) { return 9999; }
-        };
-        const bestHist = histMatches
-          .map(h => ({ h, sc: hostScore(h.url) }))
-          .filter(x => x.sc < 9999)
-          .sort((a, b) => a.sc - b.sc)[0];
-        if (bestHist) {
-          let bestOrigin = bestHist.h.url;
-          try {
-            const uo = new URL(bestHist.h.url);
-            if (uo.pathname === '/' && !uo.search) bestOrigin = uo.href;
-            else bestOrigin = uo.origin + '/';
-          } catch (_) {}
-          const cleanHost = bestOrigin.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
-          out.push({ group: 'Go', kind: 'url', title: cleanHost, sub: 'Open ' + cleanHost + ' · From history', url: bestOrigin });
+        const topDomains = typeof this.history.suggestDomains === 'function' ? this.history.suggestDomains(s, 3) : [];
+        if (topDomains.length) {
+          const top = topDomains[0];
+          const visitNote = top.count > 1 ? `Visited ${top.count}×` : 'From history';
+          out.push({
+            group: 'Go',
+            kind: 'url',
+            title: top.host,
+            sub: `${top.title ? top.title + ' · ' : 'Open '}${visitNote}`,
+            url: top.origin,
+            key: '⏎'
+          });
+        } else {
+          const QUICK_DOMAINS = [
+            ['youtube.com', 'YouTube'], ['pinterest.com', 'Pinterest'], ['github.com', 'GitHub'],
+            ['figma.com', 'Figma'], ['paper.design', 'Paper'], ['linear.app', 'Linear'],
+            ['notion.so', 'Notion'], ['x.com', 'X'], ['reddit.com', 'Reddit'],
+            ['instagram.com', 'Instagram'], ['dribbble.com', 'Dribbble'], ['behance.net', 'Behance'],
+            ['mobbin.com', 'Mobbin'], ['onepagelove.com', 'One Page Love'], ['awwwards.com', 'Awwwards'],
+            ['spotify.com', 'Spotify'], ['mail.google.com', 'Gmail'], ['calendar.google.com', 'Google Calendar']
+          ];
+          const match = QUICK_DOMAINS.find(([host]) => {
+            const parts = host.split('.');
+            const core = parts.length >= 2 ? parts[parts.length - 2] : parts[0];
+            return host.startsWith(low) || core.startsWith(low);
+          });
+          if (match) {
+            out.push({
+              group: 'Go',
+              kind: 'url',
+              title: match[0],
+              sub: `Open ${match[1]}`,
+              url: `https://${match[0]}/`,
+              key: '⏎'
+            });
+          }
         }
       }
       out.push({ group: 'Go', kind: isSearch ? 'search' : 'url', title: isSearch ? s : url.replace(/^https?:\/\//, ''), sub: isSearch ? 'Search ' + (SEARCH[this.d.settings.search] || SEARCH.google).name : 'Open address', url });
     }
-    // Open tabs in this Space
-    const tabs = this.orderedItems().filter(it => !low || (it.title || '').toLowerCase().includes(low) || (it.url || '').toLowerCase().includes(low)).slice(0, s ? 5 : 6);
+    // Open tabs in this Space (keep search result pages out of the command bar)
+    const isSearchEnginePage = (u) => /^https?:\/\/(www\.)?(google|bing|duckduckgo|search\.yahoo|ecosia|kagi)\.[^/]+(\/search(\?|$|\/)|\/\?q=)/i.test(String(u || ''));
+    const tabs = this.orderedItems().filter(it => !isSearchEnginePage(it.url) && (!low || (it.title || '').toLowerCase().includes(low) || (it.url || '').toLowerCase().includes(low))).slice(0, s ? 5 : 6);
     tabs.forEach(it => out.push({ group: 'Tabs', kind: 'tab', id: it.id, title: it.title || it.url, sub: (it.url || '').replace(/^https?:\/\/(www\.)?/, '').slice(0, 70), fav: it.fav }));
     // Saves, described in words (and matching collections)
     const cols = s ? this.library.collections().filter(c => c.name.toLowerCase().includes(low)).slice(0, 2) : [];
@@ -1884,7 +2147,7 @@ class Browser {
     const cmds = [
       ['New tab', 'cmd:newtab', '⌘T'], ['Library', 'open:aura://library/', '⌘⇧O'], ['History', 'open:aura://history/', '⌘Y'], ['Downloads', 'open:aura://downloads/', '⌥⌘L'],
       ['Settings', 'open:aura://settings/', '⌘,'], ['Save to Library…', 'cmd:saveMenu', '⌘S'], ['Save website', 'save:website', '⌘⇧S'], ['Save illustration', 'save:illustration', '⌥⌘G'], ['Save image', 'save:image', ''], ['Save a typeface', 'save:type', '⌥⌘T'], ['Save a color', 'save:colour', '⌥⌘C'], ['Save an area', 'save:area', '⌘⇧A'],
-      ['This page panel', 'cmd:panel', '⌘I'], ['Inspiration Zone', 'cmd:inspoMenu', '⇧⌘I'], ['Aura Farming (AI)', 'cmd:aura', '⌘J'], ['Toggle Split View', 'cmd:split', '⌘⇧\\'],
+      ['Inspect', 'cmd:panel', '⌘I'], ['Inspiration Zone', 'cmd:inspoMenu', '⇧⌘I'], ['Aura Farming (AI)', 'cmd:aura', '⌘J'], ['Toggle Split View', 'cmd:split', '⌘⇧\\'],
       ['Sidebar: Sticky', 'ui:sidebar:full', '⌘⇧1'], ['Sidebar: Collapsed', 'ui:sidebar:icons', '⌘⇧2'], ['Sidebar: Hidden', 'ui:sidebar:hidden', '⌘⇧3'],
       ['Light chrome', 'ui:theme:light', ''], ['Dark chrome', 'ui:theme:dark', ''], ['New Space', 'cmd:newspace', '⌘⇧N'], ['New folder', 'cmd:newfolder', ''], ['Make Aura the default browser', 'cmd:default', '']
     ].concat(this.d.spaces.map((sp, i) => ['Switch to ' + sp.name, 'space:' + sp.id, i < 4 ? '⌃' + (i + 1) : '']));

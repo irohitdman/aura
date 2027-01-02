@@ -45,6 +45,9 @@ test('emptySpace, defaults, and repairState provide split and AI defaults', () =
   const repaired = repairState({ ui: { toolbar: false }, settings: {}, sp: { work: { pins: [], folders: [], today: [], activeId: null } } });
   assert.equal(repaired.ui.toolbar, false);
   assert.equal(repairState({ ui: {} }).ui.toolbar, true);
+  assert.equal(repairState({ ui: { toolbar: false, sidebar: 'hidden' } }).ui.sidebar, 'hidden');
+  assert.equal(repairState({ ui: { toolbar: false, sidebar: 'icons' } }).ui.sidebar, 'icons');
+  assert.equal(repairState({ ui: { toolbar: false, sidebar: 'full' } }).ui.sidebar, 'full');
   assert.equal(repaired.ui.panelMode, 'look');
   assert.equal(repaired.sp.work.split, null);
   assert.equal(repaired.sp.work.splitRatio, 0.5);

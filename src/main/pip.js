@@ -2,27 +2,121 @@
 const path = require('path');
 const { BaseWindow, BrowserWindow, WebContentsView, screen } = require('electron');
 
+// Known platforms where real consumed media (videos, movies, episodes, songs, podcasts) plays.
+const VIDEO_PLATFORM_RE = /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com|vimeo\.com|netflix\.com|primevideo\.com|amazon\.(com|co\.uk|in|de|fr|jp)|disneyplus\.com|hotstar\.com|jiocinema\.com|max\.com|hbomax\.com|hulu\.com|tv\.apple\.com|paramountplus\.com|peacocktv\.com|twitch\.tv|kick\.com|dailymotion\.com|plex\.tv|crunchyroll\.com|funimation\.com|bilibili\.com|ted\.com|loom\.com|wistia\.(com|net)|vidyard\.com|rumble\.com|mubi\.com|criterionchannel\.com|nebula\.tv|curiositystream\.com|coursera\.org|udemy\.com|skillshare\.com|masterclass\.com|sonyliv\.com|zee5\.com|aha\.video|viki\.com|tubitv\.com|pluto\.tv|kanopy\.com|dropout\.tv|patreon\.com|x\.com|twitter\.com|reddit\.com|facebook\.com|fb\.watch|instagram\.com|tiktok\.com|music\.youtube\.com|arte\.tv|bbc\.co\.uk|itv\.com|channel4\.com)$/i;
+const AUDIO_PLATFORM_RE = /(^|\.)(open\.spotify\.com|spotify\.com|music\.apple\.com|music\.youtube\.com|soundcloud\.com|tidal\.com|deezer\.com|bandcamp\.com|music\.amazon\.(com|co\.uk|in|de|fr|jp)|jiosaavn\.com|gaana\.com|wynk\.in|pandora\.com|qobuz\.com|pocketcasts\.com|overcast\.fm|podcasts\.apple\.com|mixcloud\.com|audible\.(com|co\.uk|in)|iheart\.com|tunein\.com|radio\.garden|nts\.live|soma\.fm|kcrw\.com|npr\.org|podbean\.com|transistor\.fm|buzzsprout\.com|castbox\.fm|audiomack\.com|anghami\.com|boomplay\.com)$/i;
+
+const VIDEO_PLATFORM_SRC = VIDEO_PLATFORM_RE.toString();
+const AUDIO_PLATFORM_SRC = AUDIO_PLATFORM_RE.toString();
+
 const MEDIA_ENTER_JS = `(() => {
-  const vids = [...document.querySelectorAll('video')].filter(v => !v.paused && !v.ended && v.readyState >= 2 && v.videoWidth > 0);
+  const VIDEO_PLATFORM_RE = ${VIDEO_PLATFORM_SRC};
+  const AUDIO_PLATFORM_RE = ${AUDIO_PLATFORM_SRC};
+  const host = (location.hostname || '').toLowerCase();
+  const isVideoPlatform = VIDEO_PLATFORM_RE.test(host);
+  const isAudioPlatform = AUDIO_PLATFORM_RE.test(host);
+  const isAmazonVideo = /(^|\\.)amazon\\./i.test(host) && /\\/(gp\\/video|dp\\/|video)/i.test(location.pathname || '');
+  const isPlatformVideo = isVideoPlatform && (!/(^|\\.)amazon\\./i.test(host) || isAmazonVideo);
+
+  const BG_NAME_RE = /(^|[\\s_-])(hero|bg|background|ambient|backdrop|banner|splash|cover-video|video-bg|bg-video|loop-video|reel-bg|masthead-bg|decorative)([\\s_-]|$)/i;
+  const PLAYER_NAME_RE = /(video-js|vjs-|plyr|jwplayer|shaka|vidstack|bitmovin|flowplayer|html5-video-player|movie_player|watch-player|player-container|video-player|media-player|ak-player|clappr|hls-player)/i;
+
+  function isDecorative(v) {
+    if (v.getAttribute('aria-hidden') === 'true' || v.getAttribute('role') === 'presentation' || v.getAttribute('role') === 'none') return true;
+    const vs = getComputedStyle(v);
+    if (vs.visibility === 'hidden' || vs.display === 'none' || Number(vs.opacity) < 0.15) return true;
+    if (v.hasAttribute('muted') && (v.muted || v.volume === 0)) return true;
+    if (!v.controls && vs.pointerEvents === 'none') return true;
+    let el = v;
+    for (let i = 0; i < 6 && el && el !== document.body && el !== document.documentElement; i++) {
+      if (el.getAttribute && el.getAttribute('aria-hidden') === 'true') return true;
+      const ident = ((el.id || '') + ' ' + (typeof el.className === 'string' ? el.className : '')).trim();
+      if (ident && !PLAYER_NAME_RE.test(ident) && BG_NAME_RE.test(ident)) {
+        if (!v.controls && !isPlatformVideo) return true;
+      }
+      el = el.parentElement;
+    }
+    return false;
+  }
+
+  function hasPlayerContext(v) {
+    if (v.controls) return true;
+    let el = v;
+    for (let i = 0; i < 6 && el && el !== document.body && el !== document.documentElement; i++) {
+      const ident = ((el.id || '') + ' ' + (typeof el.className === 'string' ? el.className : '')).trim();
+      if (ident && PLAYER_NAME_RE.test(ident)) return true;
+      el = el.parentElement;
+    }
+    return false;
+  }
+
+  const ms = navigator.mediaSession && navigator.mediaSession.metadata;
+  const msState = (navigator.mediaSession && navigator.mediaSession.playbackState) || 'none';
+
+  // Clear previous marker before choosing the current candidate.
+  document.querySelectorAll('video[data-aura-pip-video="1"]').forEach(el => el.removeAttribute('data-aura-pip-video'));
+
+  const vids = [...document.querySelectorAll('video')].filter(v => {
+    if (v.paused || v.ended || v.readyState < 2) return false;
+    if (v.disablePictureInPicture) return false;
+    // Reject silent / muted videos everywhere (blocks hero loops, hover previews, Spotify Canvas).
+    if (v.muted || v.volume === 0) return false;
+    const vw = v.videoWidth || 0, vh = v.videoHeight || 0;
+    const rect = v.getBoundingClientRect();
+    const rw = rect.width || v.clientWidth || 0;
+    const rh = rect.height || v.clientHeight || 0;
+    const dur = v.duration;
+    const isLive = dur === Infinity;
+
+    if (isPlatformVideo) {
+      // On known video platforms: still skip tiny hover thumbnails and <15s preview clips.
+      if (vw < 320 || vh < 180 || rw < 180 || rh < 100) return false;
+      if (!isLive && (!Number.isFinite(dur) || dur < 15)) return false;
+      if (v.loop && !isLive && dur < 60 && !v.controls) return false;
+      return !isDecorative(v);
+    }
+
+    // On general websites: be strict so hero/background/promo/loop videos NEVER trigger PiP.
+    if (v.loop) return false;
+    if (vw < 400 || vh < 225 || rw < 280 || rh < 158) return false;
+    if (!isLive && (!Number.isFinite(dur) || dur < 30)) return false;
+    if (isDecorative(v)) return false;
+    if (!hasPlayerContext(v) && msState !== 'playing') return false;
+    return true;
+  });
+
   if (vids.length) {
-    const v = vids.sort((a, b) => (b.clientWidth * b.clientHeight) - (a.clientWidth * a.clientHeight))[0];
+    const v = vids.sort((a, b) => {
+      const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+      return (rb.width * rb.height) - (ra.width * ra.height);
+    })[0];
+    v.setAttribute('data-aura-pip-video', '1');
+    const vw = v.videoWidth || 16, vh = v.videoHeight || 9;
     return {
       kind: 'video',
-      host: location.hostname,
+      host,
+      aspect: Math.max(9 / 16, Math.min(21 / 9, vw / vh)),
       playing: !v.paused && !v.ended,
-      progress: v.duration > 0 ? v.currentTime / v.duration : 0
+      progress: v.duration > 0 && Number.isFinite(v.duration) ? v.currentTime / v.duration : 0
     };
   }
-  const allMedia = [...document.querySelectorAll('audio, video')];
-  const playingMedia = allMedia.filter(m => !m.paused && !m.ended && (m.tagName === 'AUDIO' || m.readyState >= 2));
-  const msState = (navigator.mediaSession && navigator.mediaSession.playbackState) || 'none';
+
+  // Audio mini-player: ONLY for real music / podcast / audio streaming platforms.
+  // Never pop open PiP for arbitrary website audio effects, voice notes, or ambient loops.
+  if (!isAudioPlatform) return null;
   if (msState === 'paused') return null;
+
+  const allAudio = [...document.querySelectorAll('audio')];
+  const playingAudio = allAudio.filter(a => !a.paused && !a.ended && !a.muted && a.volume > 0);
+  const allMedia = [...document.querySelectorAll('audio, video')];
+  const playingMedia = allMedia.filter(m => !m.paused && !m.ended && !m.muted && m.volume > 0 && (m.tagName === 'AUDIO' || m.readyState >= 2));
   if (allMedia.length > 0 && playingMedia.length === 0) return null;
-  const ms = navigator.mediaSession && navigator.mediaSession.metadata;
+
+  const hasActiveAudio = playingAudio.length > 0 || playingMedia.length > 0 || msState === 'playing';
+  if (!hasActiveAudio) return null;
+
   const arts = ms && Array.isArray(ms.artwork) ? ms.artwork : [];
   const artwork = arts.length ? arts[arts.length - 1].src : '';
-  const hasActiveAudio = playingMedia.length > 0 || msState === 'playing';
-  if (!hasActiveAudio && !ms) return null;
   return {
     kind: 'audio',
     hasMedia: hasActiveAudio,
@@ -34,15 +128,13 @@ const MEDIA_ENTER_JS = `(() => {
 })()`;
 
 const VIDEO_PIP_ENTER_CSS_JS = `(() => {
-  const vids = [...document.querySelectorAll('video')].filter(v => v.readyState >= 2 && v.videoWidth > 0);
-  if (!vids.length) return false;
-  const v = vids.sort((a, b) => (b.clientWidth * b.clientHeight) - (a.clientWidth * a.clientHeight))[0];
-  v.setAttribute('data-aura-pip-video', '1');
+  const v = document.querySelector('video[data-aura-pip-video="1"]');
+  if (!v || v.readyState < 2 || v.videoWidth <= 0) return false;
   let st = document.getElementById('__aura_pip_style__');
   if (!st) {
     st = document.createElement('style');
     st.id = '__aura_pip_style__';
-    st.textContent = 'html,body{overflow:hidden!important;background:#000!important;}body *{visibility:hidden!important;}video[data-aura-pip-video="1"]{visibility:visible!important;position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;max-width:100vw!important;max-height:100vh!important;margin:0!important;padding:0!important;object-fit:cover!important;z-index:2147483647!important;background:#000!important;transform:none!important;}';
+    st.textContent = 'html,body{overflow:hidden!important;background:#000!important;}body *{visibility:hidden!important;}video[data-aura-pip-video="1"]{visibility:visible!important;position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;max-width:100vw!important;max-height:100vh!important;margin:0!important;padding:0!important;object-fit:contain!important;z-index:2147483647!important;background:#000!important;transform:none!important;}';
     (document.head || document.documentElement).appendChild(st);
   }
   let el = v.parentElement;
@@ -177,31 +269,48 @@ class PipManager {
     if (!tabs || !tabs.size || this.pipWin || this.entering) return;
     this.entering = true;
     try {
+      // Only consider tabs that are actually outputting audio (ignores muted hero/autoplay videos).
+      const candidates = [];
       const active = activeId ? tabs.get(activeId) : null;
-      let target = (active && active.audible) ? active : null;
-      if (!target) {
-        for (const t of tabs.values()) {
-          if (t.audible && !t.view.webContents.isDestroyed()) { target = t; break; }
+      const isEligibleTab = (t) => {
+        if (!t || !t.audible || !t.view || !t.view.webContents || t.view.webContents.isDestroyed()) return false;
+        const u = (t.view.webContents.getURL && t.view.webContents.getURL()) || '';
+        return /^https?:/i.test(u);
+      };
+      if (isEligibleTab(active)) candidates.push(active);
+      for (const t of tabs.values()) {
+        if (t !== active && isEligibleTab(t)) candidates.push(t);
+      }
+      if (!candidates.length) return;
+
+      let chosenVideo = null;
+      let chosenAudio = null;
+      for (const t of candidates) {
+        let res = null;
+        try {
+          res = await t.view.webContents.executeJavaScript(MEDIA_ENTER_JS, true);
+        } catch (e) { res = null; }
+        if (!shouldContinue() || this.pipWin) return;
+        if (!res) continue;
+        if (res.kind === 'video') {
+          chosenVideo = { target: t, res };
+          break;
+        }
+        if (!chosenAudio && res.kind === 'audio' && (res.hasMedia || res.allowAudibleFallback)) {
+          chosenAudio = { target: t, res };
         }
       }
-      if (!target && active && !active.view.webContents.isDestroyed()) target = active;
-      if (!target) return;
 
-      let res = null;
-      try {
-        res = await target.view.webContents.executeJavaScript(MEDIA_ENTER_JS, true);
-      } catch (e) { res = null; }
-      if (!res || !shouldContinue() || this.pipWin) return;
-
-      if (res.kind === 'video') {
-        this.tab = target;
+      if (chosenVideo) {
+        this.tab = chosenVideo.target;
         this.kind = 'video';
         this.closeAudioWindow();
-        await this.openVideoWindow(target, res, shouldContinue);
+        await this.openVideoWindow(chosenVideo.target, chosenVideo.res, shouldContinue);
         return;
       }
 
-      if (res.kind === 'audio' && (res.hasMedia || (target.audible && res.allowAudibleFallback))) {
+      if (chosenAudio) {
+        const { target, res } = chosenAudio;
         this.tab = target;
         this.kind = 'audio';
         this.openAudioWindow({
@@ -241,12 +350,14 @@ class PipManager {
     }
 
     const wa = this._activeWorkArea();
-    const w = 320, h = 180;
+    const aspect = (meta && meta.aspect && Number.isFinite(meta.aspect)) ? meta.aspect : (16 / 9);
+    const w = aspect < 1 ? 220 : 320;
+    const h = Math.round(w / aspect);
     this.pipWin = new BaseWindow({
       width: w,
       height: h,
-      minWidth: 260,
-      minHeight: 146,
+      minWidth: aspect < 1 ? 180 : 260,
+      minHeight: aspect < 1 ? 240 : 146,
       x: Math.round(wa.x + wa.width - w - 16),
       y: Math.round(wa.y + wa.height - h - 16),
       frame: false,
@@ -262,7 +373,7 @@ class PipManager {
       hasShadow: true,
       show: false
     });
-    this.pipWin.setAspectRatio(16 / 9);
+    this.pipWin.setAspectRatio(aspect);
     this._floatWindow(this.pipWin);
 
     if (this.onDetachTab) this.onDetachTab(target);

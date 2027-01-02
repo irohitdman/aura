@@ -742,22 +742,28 @@ function classifyWebsite({ url = '', host = '', title = '', description = '', lo
   if (hasShowcase) category = 'Design Showcase';
   else if (hasType) category = 'Typography & Type';
   else if (hasDevTool) category = 'Product & Dev Tool';
-  else if (hasPortfolioRole && !hasStudio) category = 'Portfolio';
   else if (hasStudio) category = 'Design Studio';
-  else if (hasEditorial) category = 'Editorial';
+  else if (hasEditorial && !hasPersonalIntro) category = 'Editorial';
+  else if (hasPortfolioRole) category = 'Portfolio';
   else if (hasCommerce) category = 'Commerce & Product';
   else if (hasWebApp) category = 'Web App';
 
   if (is3d && (category === 'Web Reference' || category === 'Design Studio' || category === 'Portfolio')) category = '3D & Interactive';
 
-  if (hasPortfolioRole) { tags.add('portfolio'); tags.add('personal'); }
-  if (hasStudio) { tags.add('studio'); tags.add('agency'); }
-  if (hasShowcase) { tags.add('showcase'); tags.add('inspiration'); tags.add('curated'); }
-  if (hasType) { tags.add('typography'); tags.add('font'); tags.add('typeface'); }
-  if (hasDevTool) { tags.add('devtools'); tags.add('product'); tags.add('tool'); }
-  if (hasEditorial) { tags.add('editorial'); tags.add('blog'); }
-  if (hasCommerce) { tags.add('ecommerce'); tags.add('shop'); }
-  if (hasWebApp) { tags.add('webapp'); tags.add('app'); }
+  if (category === 'Portfolio' || (hasPortfolioRole && !hasStudio && !hasShowcase && !hasType && !hasDevTool)) {
+    tags.add('portfolio');
+    tags.add('personal');
+  }
+  if (category === 'Design Studio' || (hasStudio && category !== 'Portfolio')) {
+    tags.add('studio');
+    tags.add('agency');
+  }
+  if (category === 'Design Showcase' || hasShowcase) { tags.add('showcase'); tags.add('inspiration'); tags.add('curated'); }
+  if (category === 'Typography & Type' || hasType) { tags.add('typography'); tags.add('font'); tags.add('typeface'); }
+  if (category === 'Product & Dev Tool' || (hasDevTool && category !== 'Portfolio')) { tags.add('devtools'); tags.add('product'); tags.add('tool'); }
+  if (category === 'Editorial' || (hasEditorial && category !== 'Design Studio' && category !== 'Portfolio')) { tags.add('editorial'); tags.add('blog'); }
+  if (category === 'Commerce & Product' || (hasCommerce && category !== 'Portfolio' && category !== 'Design Studio')) { tags.add('ecommerce'); tags.add('shop'); }
+  if (category === 'Web App' || hasWebApp) { tags.add('webapp'); tags.add('app'); }
   if (is3d) { tags.add('3d'); tags.add('webgl'); tags.add('interactive'); }
   else if (lk.values && lk.values.motion === 'Canvas') { tags.add('canvas'); tags.add('interactive'); }
   else if (lk.values && lk.values.motion && lk.values.motion !== 'Still') { tags.add('motion'); tags.add('animated'); }

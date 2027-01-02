@@ -58,3 +58,50 @@ function ago(ts) {
   return d.getDate() + ' ' + d.toLocaleString('en-GB', { month: 'short' }) + (d.getFullYear() !== now.getFullYear() ? ' ' + d.getFullYear() : '');
 }
 function bytes(n) { if (!n) return '0 KB'; const u = ['B', 'KB', 'MB', 'GB']; let i = 0; while (n >= 1024 && i < 3) { n /= 1024; i++; } return (i ? n.toFixed(n < 10 ? 1 : 0) : n) + ' ' + u[i]; }
+
+function auraDialog({ title = '', message = '', confirmLabel = 'OK', cancelLabel = '', danger = false } = {}) {
+  return new Promise((resolve) => {
+    const bg = document.createElement('div');
+    bg.className = 'aura-dlg-bg';
+    bg.setAttribute('role', 'dialog');
+    bg.setAttribute('aria-modal', 'true');
+    bg.innerHTML = `<div class="aura-dlg">
+      ${title ? `<b>${esc(title)}</b>` : ''}
+      ${message ? `<p>${esc(message)}</p>` : ''}
+      <div class="aura-dlg-ft">
+        ${cancelLabel ? `<button type="button" class="btn sm" data-dlg="cancel">${esc(cancelLabel)}</button>` : ''}
+        <button type="button" class="btn sm ${danger ? 'danger' : 'pri'}" data-dlg="ok">${esc(confirmLabel)}</button>
+      </div>
+    </div>`;
+    const close = (val) => {
+      document.removeEventListener('keydown', onKey);
+      bg.remove();
+      resolve(val);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); close(false); }
+      else if (e.key === 'Enter') { e.preventDefault(); close(true); }
+    };
+    bg.addEventListener('click', (e) => {
+      if (e.target === bg) close(false);
+      else if (e.target.closest('[data-dlg="cancel"]')) close(false);
+      else if (e.target.closest('[data-dlg="ok"]')) close(true);
+    });
+    document.addEventListener('keydown', onKey);
+    document.body.appendChild(bg);
+    const okBtn = bg.querySelector('[data-dlg="ok"]');
+    if (okBtn) okBtn.focus();
+  });
+}
+const auraConfirm = (message, opts = {}) => auraDialog({
+  title: opts.title || 'Confirm action',
+  message,
+  confirmLabel: opts.confirmLabel || 'Confirm',
+  cancelLabel: opts.cancelLabel || 'Cancel',
+  danger: !!opts.danger
+});
+const auraAlert = (message, opts = {}) => auraDialog({
+  title: opts.title || 'Notice',
+  message,
+  confirmLabel: opts.confirmLabel || 'Done'
+});

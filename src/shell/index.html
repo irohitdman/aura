@@ -24,17 +24,40 @@
   <aside id="strip" class="off" aria-label="Tabs"></aside>
 
   <header id="bar"></header>
-  <aside id="panel" class="off" aria-label="This page"></aside>
+  <aside id="panel" class="off" aria-label="Inspect"></aside>
 
   <div class="pop" id="saveMenu" role="menu"></div>
   <div class="pop" id="typeMenu" role="dialog" aria-label="Save Typography"></div>
   <div class="pop" id="nmenu" role="menu"></div>
   <div class="pop" id="inspoMenu" role="dialog" aria-label="Inspiration Zone"></div>
   <div class="pop" id="moreMenu" role="menu"></div>
+  <div class="pop" id="extMenu" role="menu"></div>
+  <div class="pop" id="stripTabPop" role="menu" aria-label="Tab actions"></div>
+  <div class="pop" id="stripTabSub" role="menu" aria-label="Tab destination"></div>
   <div class="pop" id="spaceEd" role="dialog" aria-label="Space"></div>
   <div class="pop" id="cmd" role="dialog" aria-label="Command bar">
     <div class="q"><span class="ic" id="cmdIc"></span><input id="cmdIn" placeholder="Search, enter an address, or describe a save" aria-label="Search, enter an address, or describe a save" autocomplete="off" spellcheck="false"><kbd>esc</kbd></div>
     <div class="res-list" id="cmdRes"></div>
+  </div>
+
+  <div id="rightAdd" aria-label="Add to this screen">
+    <div id="rightAddMenu" role="menu">
+      <div class="ra-head">Add to this screen</div>
+      <div class="ra-grid">
+        <button class="ra-tile" type="button" data-act="splitAddWebpage">
+          <span class="ra-ic" id="raWebIc"></span>
+          <span>Webpage</span>
+        </button>
+        <button class="ra-tile pri" type="button" data-act="splitAddNote">
+          <span class="ra-ic" id="raNoteIc"></span>
+          <span>Note</span>
+        </button>
+      </div>
+    </div>
+    <button id="rightAddBtn" type="button" data-act="rightAddToggle" title="Add a webpage or note beside this tab">
+      <span class="ra-plus" id="raPlusIc"></span>
+      <span>Add</span>
+    </button>
   </div>
 
   <script src="icons.js"></script>

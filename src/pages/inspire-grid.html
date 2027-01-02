@@ -1,0 +1,1049 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Aura References</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  html, body { height: 100%; margin: 0; background: var(--body, #0B0B0B); color: var(--ink, #F2F2F2); font-family: var(--ui, 'Geist', -apple-system, sans-serif); overflow: hidden; }
+  .ig { position: relative; display: flex; flex-direction: column; height: 100%; padding: 0; gap: 0; box-sizing: border-box; background: var(--body, #0B0B0B); user-select: none; }
+  .ig-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none; height: 46px; border-bottom: 1px solid var(--line, #1B1B1F); }
+  .ig-cats { display: flex; align-items: center; gap: 18px; height: 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+  .ig-cats::-webkit-scrollbar { display: none; }
+  .ig-pill { position: relative; height: 100%; padding: 0 2px; border: 0; border-bottom: 1.5px solid transparent; border-radius: 0; background: transparent; color: #8E8E98; font: 500 12.5px var(--ui, 'Geist', sans-serif); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; flex: none; transition: color .12s ease, border-color .12s ease; }
+  .lightmode .ig-pill { color: #595959; }
+  .ig-pill:hover { color: var(--ink, #F2F2F2); }
+  .ig-pill.on { color: var(--ink, #F2F2F2); font-weight: 600; border-bottom-color: var(--accent, #9EB8D9); }
+  .ig-pill em { font: 400 10.5px var(--mono, monospace); font-style: normal; color: #82828D; }
+  .lightmode .ig-pill em { color: #666666; }
+  .ig-pill.on em { color: var(--accent, #9EB8D9); }
+  .ig-acts { display: flex; align-items: center; gap: 10px; flex: none; }
+  .ig-qwrap { display: inline-flex; align-items: center; gap: 7px; height: 30px; width: 168px; padding: 0 10px; border-radius: 9px; background: var(--plate, #141417); border: 1px solid var(--line, #26262C); color: #8A8A94; transition: border-color .14s ease, width .18s ease, background-color .14s ease; }
+  .ig-qwrap:focus-within { border-color: var(--accent, #9EB8D9); width: 204px; color: var(--ink, #F2F2F2); }
+  .ig-qwrap svg { flex: none; opacity: .85; }
+  .ig-q { flex: 1; min-width: 0; height: 100%; border: 0; border-radius: 0; background: transparent; color: var(--ink, #FAFAFA); font: 400 12px var(--ui, 'Geist', sans-serif); padding: 0; outline: none; }
+  .ig-q:focus, .ig-q:focus-visible { outline: none; box-shadow: none; }
+  .ig-q::placeholder { color: #82828D; }
+  .ig-addbtn { height: 28px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--line, #2B2E38); background: var(--plate, #181920); color: var(--ink, #F2F2F2); font: 500 11.5px var(--ui, 'Geist', sans-serif); cursor: pointer; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; transition: background .12s, border-color .12s; }
+  .ig-addbtn:hover { background: var(--key, #252834); border-color: var(--accent, #9EB8D9); }
+
+  /* Curava-inspired HTML5 Canvas wall */
+  .ig-wall { position: relative; flex: 1; min-height: 0; width: 100%; overflow: hidden; }
+  #wallCanvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  #wallCanvas.dragging { cursor: grabbing; }
+  #wallCanvas.over { cursor: pointer; }
+  .ig-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: #8A8A94; font-size: 12.5px; text-align: center; pointer-events: none; }
+  .ig-empty[hidden] { display: none !important; }
+  .ig-empty b { color: var(--ink, #FAFAFA); font-size: 13.5px; }
+
+  /* Curava-exact floating pill tooltip with smooth glide */
+  .ig-tip {
+    position: fixed;
+    left: 0;
+    top: 0;
+    height: 30px;
+    padding: 0 11px;
+    border-radius: 10px;
+    background: #27272A;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.1), 0 8px 24px rgba(0,0,0,.55);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none;
+    opacity: 0;
+    scale: 0.92;
+    z-index: 9999;
+    white-space: nowrap;
+    transition: opacity .14s ease, scale .18s cubic-bezier(.23,1,.32,1);
+    transform: translate3d(0,0,0);
+    will-change: transform, opacity;
+  }
+  .ig-tip.mv {
+    transition: opacity .14s ease, scale .18s cubic-bezier(.23,1,.32,1), transform .24s cubic-bezier(.22,1,.36,1);
+  }
+  .ig-tip.on { opacity: 1; scale: 1; }
+  .ig-tip b { font: 500 12px/1 var(--ui, 'Geist', sans-serif); color: #FFFFFF; }
+  .ig-tip span { font: 400 11.5px/1 var(--ui, 'Geist', sans-serif); color: rgba(255,255,255,.55); }
+
+  .ig-foot { position: relative; z-index: 2; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 50px; padding: 2px 0 0; border-top: 1px solid var(--line, #1B1B1F); background: var(--body, #0B0B0B); }
+  .ig-fleft { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; overflow: hidden; }
+  .ig-fic { width: 28px; height: 28px; border-radius: 8px; overflow: hidden; flex: none; background: var(--plate, #18181D); display: grid; place-items: center; }
+  .ig-fic[hidden] { display: none; }
+  .ig-fic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .ig-fdesc { font-size: 12.5px; color: #8A8A94; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .lightmode .ig-fdesc { color: #595959; }
+  .ig-fdesc b { color: var(--ink, #F2F2F2); font-weight: 500; margin-right: 7px; }
+  .ig-restorebtn { height: 25px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line, #30323C); background: var(--plate, #181920); color: var(--accent, #9EB8D9); font: 500 11px var(--ui, 'Geist', sans-serif); cursor: pointer; flex: none; white-space: nowrap; }
+  .ig-restorebtn:hover { background: var(--key, #222530); color: var(--ink, #FAFAFA); border-color: var(--accent, #464B5A); }
+  .ig-restorebtn[hidden] { display: none; }
+
+  .ig-randbtn { height: 32px; padding: 0 14px; border-radius: 999px; border: 0; background: var(--ink, #F2F2F2); color: var(--body, #0B0B0D); font: 600 12px var(--ui, 'Geist', sans-serif); cursor: pointer; display: inline-flex; align-items: center; gap: 7px; flex: none; transition: opacity .14s ease, transform .14s ease; }
+  .ig-randbtn:hover { opacity: .9; }
+  .ig-randbtn:active { transform: scale(.97); }
+  .ig-randbtn.spinning svg { animation: igSpin .6s linear infinite; }
+  @keyframes igSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+  /* Focus rings */
+  .ig-pill:focus-visible, .ig-randbtn:focus-visible, .ig-addbtn:focus-visible, .ig-restorebtn:focus-visible { outline: 2px solid var(--accent, #9EB8D9); outline-offset: 2px; }
+
+  /* Right-click context menu */
+  .ig-ctx { position: fixed; min-width: 196px; padding: 5px; border-radius: 12px; background: var(--plate, #16171C); border: 1px solid var(--line, #2D303A); box-shadow: 0 18px 42px rgba(0,0,0,.72); z-index: 10000; display: none; flex-direction: column; gap: 1px; }
+  .ig-ctx.on { display: flex; }
+  .ig-ctx-hd { display: flex; align-items: center; gap: 8px; padding: 6px 8px 7px; border-bottom: 1px solid var(--line, #24262F); margin-bottom: 4px; }
+  .ig-ctx-hd .cic { width: 22px; height: 22px; border-radius: 6px; overflow: hidden; background: var(--key, #23252E); flex: none; display: grid; place-items: center; }
+  .ig-ctx-hd .cic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .ig-ctx-hd b { font-size: 12px; font-weight: 600; color: var(--ink, #FAFAFA); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 148px; }
+  .ig-ctx-hd small { font-size: 10.5px; color: #8A8A94; display: block; }
+  .ig-ctx button { width: 100%; height: 29px; padding: 0 9px; border-radius: 7px; border: none; background: transparent; color: var(--ink, #E4E4EA); font: 500 12px var(--ui, 'Geist', sans-serif); cursor: pointer; text-align: left; display: flex; align-items: center; justify-content: space-between; }
+  .ig-ctx button:hover { background: var(--key, #232530); }
+  .ig-ctx button.danger { color: #FCA5A5; }
+  .ig-ctx button.danger:hover { background: rgba(239,68,68,.16); color: #F87171; }
+  .ig-ctx hr { border: 0; border-top: 1px solid var(--line, #24262F); margin: 3px 4px; }
+
+  /* Add / Edit / Restore modal backdrop */
+  .ig-modal-bg { position: fixed; inset: 0; background: rgba(8,8,10,.64); backdrop-filter: blur(4px); z-index: 10001; display: none; align-items: center; justify-content: center; padding: 16px; }
+  .ig-modal-bg.on { display: flex; }
+  .ig-modal { width: min(400px, 100%); border-radius: 14px; background: var(--plate, #14151A); border: 1px solid var(--line, #2B2E38); box-shadow: 0 24px 60px rgba(0,0,0,.78); padding: 16px 18px 14px; display: flex; flex-direction: column; gap: 12px; }
+  .ig-mhd { display: flex; align-items: center; justify-content: space-between; }
+  .ig-mhd b { font-size: 14px; font-weight: 600; color: var(--ink, #FAFAFA); letter-spacing: -.01em; }
+  .ig-mclose { width: 24px; height: 24px; border-radius: 7px; border: none; background: transparent; color: #8A8A94; font-size: 15px; cursor: pointer; display: grid; place-items: center; }
+  .ig-mclose:hover { background: var(--key, #232530); color: var(--ink, #FAFAFA); }
+  .ig-fieldrow { display: flex; flex-direction: column; gap: 5px; }
+  .ig-fieldrow label { font-size: 11px; font-weight: 500; color: #9A9AA6; }
+  .ig-urlwrap { display: flex; align-items: center; gap: 8px; }
+  .ig-uprev { width: 32px; height: 32px; border-radius: 8px; background: var(--key, #20222A); border: 1px solid var(--line, #2E313C); overflow: hidden; flex: none; display: grid; place-items: center; color: #8A8A94; font: 600 11px var(--mono, monospace); }
+  .ig-uprev img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .ig-modal input, .ig-modal textarea { width: 100%; box-sizing: border-box; border-radius: 9px; border: 1px solid var(--line, #2A2D38); background: var(--well, #0E0F13); color: var(--ink, #FAFAFA); font: 400 12.5px var(--ui, 'Geist', sans-serif); padding: 8px 10px; outline: none; user-select: text; }
+  .ig-modal input:focus, .ig-modal textarea:focus { border-color: var(--accent, #9EB8D9); }
+  .ig-modal textarea { resize: none; height: 54px; line-height: 1.4; }
+  .ig-mcat { display: flex; flex-wrap: wrap; gap: 5px; }
+  .ig-mcat button { height: 25px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--line, #2A2D38); background: var(--well, #191B22); color: #B4B4BE; font: 500 11px var(--ui, 'Geist', sans-serif); cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+  .ig-mcat button i { width: 6px; height: 6px; border-radius: 999px; }
+  .ig-mcat button.on { background: var(--key, #242936); border-color: var(--accent, #9EB8D9); color: var(--ink, #FAFAFA); }
+  .ig-merr { font-size: 11px; color: #F87171; min-height: 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .ig-merr button { background: none; border: 1px solid var(--line, #454B5C); color: var(--accent, #9EB8D9); border-radius: 999px; padding: 2px 8px; font-size: 10.5px; cursor: pointer; }
+  .ig-mft { display: flex; align-items: center; justify-content: flex-end; gap: 7px; margin-top: 2px; }
+  .ig-btn { height: 30px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--line, #2D303A); background: var(--key, #1B1D24); color: var(--ink, #E4E4EA); font: 500 11.5px var(--ui, 'Geist', sans-serif); cursor: pointer; }
+  .ig-btn:hover { opacity: .9; }
+  .ig-btn.pri { background: var(--ink, #FAFAFA); color: var(--body, #0B0B0D); border-color: var(--ink, #FAFAFA); font-weight: 600; }
+
+  .ig-rlist { max-height: 240px; overflow: auto; display: flex; flex-direction: column; gap: 6px; scrollbar-width: none; }
+  .ig-rlist::-webkit-scrollbar { display: none; }
+  .ig-rrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 9px; border-radius: 9px; background: var(--well, #191B22); border: 1px solid var(--line, #262933); }
+  .ig-rrow-l { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .ig-rrow-l .ric { width: 24px; height: 24px; border-radius: 6px; overflow: hidden; flex: none; background: var(--key, #24262E); }
+  .ig-rrow-l .ric img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .ig-rrow-l b { font-size: 12px; color: var(--ink, #FAFAFA); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ig-rrow-l small { font-size: 10.5px; color: #8A8A94; display: block; }
+
+  .ig-toast { position: fixed; left: 50%; bottom: 60px; transform: translateX(-50%) translateY(10px); padding: 7px 12px; border-radius: 999px; background: var(--plate, #1B1D24); border: 1px solid var(--line, #353946); box-shadow: 0 14px 32px rgba(0,0,0,.72); display: flex; align-items: center; gap: 10px; font-size: 11.5px; color: var(--ink, #E8E8EE); opacity: 0; pointer-events: none; transition: opacity .15s ease, transform .15s ease; z-index: 10002; white-space: nowrap; }
+  .ig-toast.on { opacity: 1; pointer-events: auto; transform: translateX(-50%) translateY(0); }
+  .ig-toast button { border: none; background: rgba(158,184,217,.16); color: var(--accent, #9EB8D9); border-radius: 999px; padding: 3px 9px; font: 600 11px var(--ui, 'Geist', sans-serif); cursor: pointer; }
+  .ig-toast button:hover { background: rgba(158,184,217,.26); color: var(--ink, #FAFAFA); }
+</style>
+</head>
+<body>
+<div class="ig">
+  <div class="ig-bar">
+    <div class="ig-cats" id="cats"></div>
+    <div class="ig-acts">
+      <label class="ig-qwrap" aria-label="Filter references">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4-4"/></svg>
+        <input class="ig-q" id="q" placeholder="Filter references…" autocomplete="off" spellcheck="false">
+      </label>
+      <button class="ig-addbtn" id="addBtn" type="button" title="Add a reference">+ Add</button>
+    </div>
+  </div>
+
+  <div class="ig-wall" id="wallWrap">
+    <canvas id="wallCanvas" aria-label="Curated references wall. Hover to inspect, drag to scroll, click to open, right-click to remove."></canvas>
+    <div class="ig-empty" id="emptyMsg" hidden><b>No references match</b><span>Try clearing your filter or add a site with + Add.</span></div>
+  </div>
+
+  <div class="ig-foot">
+    <div class="ig-fleft">
+      <span class="ig-fic" id="footIcon" hidden></span>
+      <span class="ig-fdesc" id="fdesc">Point at one to see what it does, drag to look around, or right-click to remove.</span>
+      <button class="ig-restorebtn" id="restoreBtn" type="button" hidden></button>
+    </div>
+    <button class="ig-randbtn" id="randBtn" type="button" title="Shuffle and open a random reference">
+      <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5"/><path d="M4 20L21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg>
+      <span id="randLbl">Pick randomly</span>
+    </button>
+  </div>
+</div>
+
+<div class="ig-tip" id="tip"><b id="tipN"></b><span id="tipC"></span></div>
+
+<div class="ig-ctx" id="ctxMenu" role="menu">
+  <div class="ig-ctx-hd">
+    <span class="cic" id="ctxIcon"></span>
+    <div style="min-width:0;">
+      <b id="ctxName"></b>
+      <small id="ctxCat"></small>
+    </div>
+  </div>
+  <button type="button" data-ctx="open">Open in new tab</button>
+  <button type="button" data-ctx="edit" id="ctxEdit" hidden>Edit details</button>
+  <button type="button" data-ctx="copy">Copy link</button>
+  <hr>
+  <button type="button" class="danger" data-ctx="remove">Remove reference</button>
+</div>
+
+<div class="ig-modal-bg" id="addBg">
+  <form class="ig-modal" id="addForm" autocomplete="off">
+    <div class="ig-mhd">
+      <b id="addHeading">Add reference</b>
+      <button type="button" class="ig-mclose" data-close="addBg" aria-label="Close">×</button>
+    </div>
+    <div class="ig-fieldrow">
+      <label for="inUrl">Website URL</label>
+      <div class="ig-urlwrap">
+        <span class="ig-uprev" id="urlPrev">?</span>
+        <input id="inUrl" type="text" placeholder="e.g. linear.app" required>
+      </div>
+    </div>
+    <div class="ig-fieldrow">
+      <label for="inName">Name</label>
+      <input id="inName" type="text" placeholder="e.g. Linear" required>
+    </div>
+    <div class="ig-fieldrow">
+      <label>Category</label>
+      <div class="ig-mcat" id="inCats"></div>
+    </div>
+    <div class="ig-fieldrow">
+      <label for="inDesc">Short note (optional)</label>
+      <textarea id="inDesc" placeholder="What makes this worth revisiting?"></textarea>
+    </div>
+    <div class="ig-merr" id="addErr"></div>
+    <div class="ig-mft">
+      <button type="button" class="ig-btn" data-close="addBg">Cancel</button>
+      <button type="submit" class="ig-btn pri" id="addSubmit">Add reference</button>
+    </div>
+  </form>
+</div>
+
+<div class="ig-modal-bg" id="restoreBg">
+  <div class="ig-modal">
+    <div class="ig-mhd">
+      <b>Hidden references</b>
+      <button type="button" class="ig-mclose" data-close="restoreBg" aria-label="Close">×</button>
+    </div>
+    <div class="ig-rlist" id="restoreList"></div>
+    <div class="ig-mft">
+      <button type="button" class="ig-btn" id="restoreAllBtn">Restore all</button>
+      <button type="button" class="ig-btn pri" data-close="restoreBg">Done</button>
+    </div>
+  </div>
+</div>
+
+<div class="ig-toast" id="igToast"><span id="toastMsg"></span><button type="button" id="toastAct" hidden></button></div>
+
+<script src="common.js"></script>
+<script src="inspire-data.js"></script>
+<script>
+(function () {
+  const BASE_ITEMS = Array.isArray(window.AURA_INSPIRE_ITEMS) ? window.AURA_INSPIRE_ITEMS : [];
+  const HIDDEN_KEY = 'aura_inspire_hidden';
+  const CUSTOM_KEY = 'aura_inspire_custom';
+  const CATS = [
+    ['All', 'All', '#9EB8D9'],
+    ['Web references', 'Web', '#60A5FA'],
+    ['App references', 'Apps', '#34D399'],
+    ['Film, print and ads', 'Film & ads', '#F59E0B'],
+    ['Type & fonts', 'Type', '#A78BFA'],
+    ['Icons & emoji', 'Icons', '#F472B6']
+  ];
+  const EDIT_CATS = CATS.slice(1);
+  const MONO_BG = ['#2563EB', '#7C3AED', '#0D9488', '#D97706', '#DC2626', '#4F46E5', '#059669', '#3F3F46'];
+
+  let activeCat = 'All', query = '', hintCat = null;
+  let soundOn = (() => { try { return localStorage.getItem('aura_sound_v3') !== '0'; } catch (_) { return true; } })();
+  let ctxTarget = null, editingKey = null, formCat = 'Web references', toastTimer = null, lastRemoved = null;
+  let randTimer = null, randTile = null;
+
+  const catsEl = document.getElementById('cats');
+  const wallWrap = document.getElementById('wallWrap');
+  const canvas = document.getElementById('wallCanvas');
+  const ctx2d = canvas.getContext('2d');
+  const emptyMsg = document.getElementById('emptyMsg');
+  const tip = document.getElementById('tip');
+  const tipN = document.getElementById('tipN');
+  const tipC = document.getElementById('tipC');
+  const footIcon = document.getElementById('footIcon');
+  const fdesc = document.getElementById('fdesc');
+  const restoreBtn = document.getElementById('restoreBtn');
+  const ctxMenu = document.getElementById('ctxMenu');
+  const igToast = document.getElementById('igToast');
+  const toastMsg = document.getElementById('toastMsg');
+  const toastAct = document.getElementById('toastAct');
+  const randBtn = document.getElementById('randBtn');
+  const randLbl = document.getElementById('randLbl');
+
+  function normUrl(u) {
+    let s = String(u || '').trim();
+    if (!s) return '';
+    if (!/^[a-z]+:\/\//i.test(s)) s = 'https://' + s;
+    try { return new URL(s).href.replace(/\/+$/, '').toLowerCase(); }
+    catch (_) { return s.replace(/\/+$/, '').toLowerCase(); }
+  }
+  function cleanHref(u) {
+    let s = String(u || '').trim();
+    if (!s) return '';
+    if (!/^[a-z]+:\/\//i.test(s)) s = 'https://' + s;
+    return s;
+  }
+  function hostOf(u) { try { return new URL(cleanHref(u)).hostname.replace(/^www\./, ''); } catch (_) { return u; } }
+  function favUrl(u) { return 'https://www.google.com/s2/favicons?sz=128&domain=' + encodeURIComponent(hostOf(u)); }
+  function initials(n) { return String(n || '?').split(/[\s.-]+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase().slice(0, 2); }
+  function bgFor(n) { let h = 0; const s = String(n || ''); for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return MONO_BG[Math.abs(h) % MONO_BG.length]; }
+  function escHtml(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+  function titleFromHost(u) { const h = hostOf(u).split('.')[0] || ''; return h ? h.charAt(0).toUpperCase() + h.slice(1) : ''; }
+
+  function auraBridge() {
+    if (window.aura && typeof window.aura.call === 'function') return window.aura;
+    try { if (window.parent && window.parent.aura && typeof window.parent.aura.call === 'function') return window.parent.aura; } catch (_) {}
+    return null;
+  }
+  function loadHidden() { try { const a = JSON.parse(localStorage.getItem(HIDDEN_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (_) { return []; } }
+  function saveHidden(a) {
+    const uniq = [...new Set(a)];
+    try { localStorage.setItem(HIDDEN_KEY, JSON.stringify(uniq)); } catch (_) {}
+    const b = auraBridge();
+    if (b) { try { Promise.resolve(b.call('inspire:setHidden', { hidden: uniq })).catch(() => {}); } catch (_) {} }
+  }
+  async function syncHiddenFromHost() {
+    const b = auraBridge();
+    if (!b) return;
+    try {
+      const hostHidden = await b.call('inspire:get');
+      if (hostHidden === null) {
+        const local = loadHidden();
+        if (local.length) await b.call('inspire:setHidden', { hidden: local });
+      } else if (Array.isArray(hostHidden)) {
+        const cur = JSON.stringify(loadHidden());
+        const next = JSON.stringify([...new Set(hostHidden)]);
+        if (cur !== next) {
+          try { localStorage.setItem(HIDDEN_KEY, next); } catch (_) {}
+          renderCats(); updateRestoreBtn(); rebuild();
+        }
+      }
+    } catch (_) {}
+  }
+  function loadCustom() { try { const a = JSON.parse(localStorage.getItem(CUSTOM_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (_) { return []; } }
+  function saveCustom(a) { try { localStorage.setItem(CUSTOM_KEY, JSON.stringify(a)); } catch (_) {} }
+
+  function allVisibleItems() {
+    const hidden = new Set(loadHidden());
+    const custom = loadCustom().map(c => Object.assign({}, c, { custom: true }));
+    const combined = [...custom, ...BASE_ITEMS.map(b => Object.assign({}, b, { custom: false }))];
+    const seen = new Set();
+    return combined.filter(it => {
+      const k = normUrl(it.url);
+      if (!k || seen.has(k) || hidden.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  }
+  function hiddenBaseItems() {
+    const hidden = new Set(loadHidden());
+    return BASE_ITEMS.filter(b => hidden.has(normUrl(b.url)));
+  }
+
+  // ---------- Exact Curava-style pentatonic Tonette synthesis ----------
+  let lastTickAt = 0;
+  let audioCtx = null;
+  function getCtx() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC({ latencyHint: 'interactive' });
+    }
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    return audioCtx;
+  }
+  function playTick(transpose = 0, gain = 0.22) {
+    if (!soundOn) return;
+    const nowMs = performance.now();
+    if (nowMs - lastTickAt < 45) return;
+    lastTickAt = nowMs;
+    const ctx = getCtx();
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime + 0.004;
+    const freq = 1289 * Math.pow(2, transpose / 12);
+    const osc = ctx.createOscillator(), og = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, t);
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.linearRampToValueAtTime(0.42 * gain, t + 0.001);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.021);
+    osc.connect(og); og.connect(ctx.destination);
+    osc.start(t); osc.stop(t + 0.025);
+    // 4ms bandpass 5200Hz transient click
+    const nlen = Math.floor(ctx.sampleRate * 0.005);
+    const nbuf = ctx.createBuffer(1, nlen, ctx.sampleRate);
+    const ch = nbuf.getChannelData(0);
+    for (let i = 0; i < nlen; i++) ch[i] = (Math.random() * 2 - 1) * (1 - i / nlen);
+    const ns = ctx.createBufferSource(); ns.buffer = nbuf;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.setValueAtTime(5200, t); bp.Q.setValueAtTime(1, t);
+    const ng = ctx.createGain(); ng.gain.setValueAtTime(0.35 * gain, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.005);
+    ns.connect(bp); bp.connect(ng); ng.connect(ctx.destination);
+    ns.start(t); ns.stop(t + 0.006);
+  }
+  function playOpen() {
+    if (!soundOn) return;
+    const ctx = getCtx();
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime + 0.004;
+    const osc = ctx.createOscillator(), lp = ctx.createBiquadFilter(), g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(362 * Math.pow(2, -7 / 12), t);
+    osc.frequency.exponentialRampToValueAtTime(362, t + 0.09);
+    lp.type = 'lowpass'; lp.Q.setValueAtTime(4, t);
+    lp.frequency.setValueAtTime(600, t); lp.frequency.exponentialRampToValueAtTime(2400, t + 0.09);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.36, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.165);
+    osc.connect(lp); lp.connect(g); g.connect(ctx.destination);
+    osc.start(t); osc.stop(t + 0.175);
+  }
+  window.addEventListener('pointerdown', getCtx, { passive: true });
+  window.addEventListener('message', (e) => {
+    if (e.data && e.data.type === 'aura-sound' && typeof e.data.on === 'boolean') soundOn = e.data.on;
+    if (e.data && e.data.type === 'aura-inspire-sync') syncHiddenFromHost();
+  });
+  window.addEventListener('storage', (e) => {
+    if (e.key === HIDDEN_KEY || e.key === CUSTOM_KEY) { renderCats(); rebuild(); updateRestoreBtn(); }
+    if (e.key === 'aura_sound_v3') soundOn = e.newValue !== '0';
+  });
+
+  function openUrl(url) {
+    const href = cleanHref(url);
+    const b = window.aura || (typeof A !== 'undefined' ? A : null);
+    if (b && typeof b.call === 'function') b.call('open', { url: href, newTab: true });
+    else if (window.parent && window.parent.aura && typeof window.parent.aura.call === 'function') window.parent.aura.call('newTab', { url: href });
+    else window.open(href, '_blank', 'noopener');
+  }
+  function filtered() {
+    const items = allVisibleItems();
+    const q = query.trim().toLowerCase();
+    return items.filter(it => (activeCat === 'All' || it.category === activeCat) && (!q || it.name.toLowerCase().includes(q) || (it.desc || '').toLowerCase().includes(q) || it.category.toLowerCase().includes(q) || hostOf(it.url).toLowerCase().includes(q)));
+  }
+
+  // ---------- Image cache ----------
+  const imgCache = new Map();
+  function getTileImage(it) {
+    const primary = it.icon || favUrl(it.url);
+    const key = normUrl(it.url);
+    let rec = imgCache.get(key);
+    if (rec) return rec;
+    rec = { img: new Image(), ready: false, failed: false, triedFallback: !it.icon };
+    rec.img.onload = () => { rec.ready = true; };
+    rec.img.onerror = () => {
+      if (!rec.triedFallback) {
+        rec.triedFallback = true;
+        rec.img = new Image();
+        rec.img.onload = () => { rec.ready = true; };
+        rec.img.onerror = () => { rec.failed = true; };
+        rec.img.src = favUrl(it.url);
+      } else {
+        rec.failed = true;
+      }
+    };
+    rec.img.src = primary;
+    imgCache.set(key, rec);
+    return rec;
+  }
+
+  // ---------- Exact Curava Separable erf Space-Warp Canvas Engine ----------
+  const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const RP = Math.sqrt(Math.PI);
+  const S = 1.75; // Gaussian lens radius in grid cells
+
+  // Abramowitz & Stegun fast erf approximation (max error < 1.5e-7)
+  function erf(x) {
+    const sign = x < 0 ? -1 : 1;
+    const ax = Math.abs(x);
+    const t = 1 / (1 + 0.3275911 * ax);
+    const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-ax * ax);
+    return sign * y;
+  }
+  function makeWarp(len, m, lensAmt) {
+    if (lensAmt < 0.002) return (u) => u;
+    const a = lensAmt * 1.65 * S * RP / 2;
+    const e0 = erf(-m / S);
+    const k = len / (len + a * (erf((len - m) / S) - e0));
+    return (u) => (u + a * (erf((u - m) / S) - e0)) * k;
+  }
+
+  let W = 0, H = 0, dpr = 1, px = 46, cols = 18, visRows = 6, ox = 0, oy = 0;
+  let totalCols = 1, totalRows = 1, staticScale = 1;
+  let tiles = [], rowDrift = [];
+  let panX = 0, panY = 0, velX = 0, velY = 0, slideScale = 1, lens = 0;
+  let mx = -1, my = -1, lx = -9999, ly = -9999;
+  let grab = null, over = null, lastPanCol = 0, lastPanRow = 0, lastFrame = 0, raf = null;
+
+  function resize() {
+    const r = wallWrap.getBoundingClientRect();
+    W = Math.max(100, Math.floor(r.width));
+    H = Math.max(100, Math.floor(r.height));
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    const targetPx = W < 600 ? 40 : 46;
+    cols = Math.max(6, Math.floor(W / targetPx));
+    px = W / cols;
+    visRows = Math.max(1, Math.floor(H / px));
+    oy = (H - visRows * px) / 2;
+    ox = 0;
+    placeTiles();
+  }
+
+  function placeTiles() {
+    const n = tiles.length;
+    if (!n) { totalCols = 1; totalRows = 1; rowDrift = []; return; }
+    if (n <= cols * visRows) {
+      // Static centered larger grid for small filtered subsets
+      const scales = [2.2, 1.85, 1.5, 1.25, 1];
+      let chosen = 1, rRows = Math.min(visRows, Math.ceil(n / cols)), rCols = Math.ceil(n / rRows);
+      for (const sc of scales) {
+        const sp = px * sc;
+        const maxC = Math.max(1, Math.floor(W / sp));
+        const maxR = Math.max(1, Math.floor(H / sp));
+        if (n <= maxC * maxR) {
+          chosen = sc;
+          rCols = Math.min(n, maxC);
+          rRows = Math.ceil(n / rCols);
+          break;
+        }
+      }
+      staticScale = chosen;
+      const sp = px * chosen;
+      const startX = (W - rCols * sp) / 2;
+      const startY = (H - rRows * sp) / 2;
+      tiles.forEach((t, i) => {
+        t.isStatic = true;
+        t.sx = startX + (i % rCols) * sp + sp / 2;
+        t.sy = startY + Math.floor(i / rCols) * sp + sp / 2;
+        t.sp = sp;
+      });
+      totalCols = cols;
+      totalRows = visRows;
+      rowDrift = [];
+    } else {
+      staticScale = 1;
+      // 2D infinite torus: extra rows above/below AND extra columns left/right!
+      totalRows = Math.max(visRows + 3, Math.ceil(Math.sqrt(n * 0.36)));
+      totalCols = Math.ceil(n / totalRows);
+      if (totalCols < cols + 4) {
+        totalCols = cols + 4;
+        totalRows = Math.max(visRows + 1, Math.ceil(n / totalCols));
+      }
+      if (rowDrift.length !== totalRows) {
+        rowDrift = Array.from({ length: totalRows }, (_, r) => ({
+          offset: 0,
+          // Alternating left/right drift with gentle organic speed variance
+          speed: (r % 2 === 0 ? 1 : -1) * (0.18 + (r % 3) * 0.04)
+        }));
+      }
+      tiles.forEach((t, i) => {
+        t.isStatic = false;
+        t.col = i % totalCols;
+        t.row = Math.floor(i / totalCols);
+      });
+    }
+  }
+
+  function rebuild() {
+    cancelRandom();
+    const items = filtered();
+    emptyMsg.hidden = items.length > 0;
+    tiles = items.map(it => ({
+      it,
+      imgRec: getTileImage(it),
+      col: 0, row: 0,
+      isStatic: false, sx: 0, sy: 0, sp: px,
+      bx: 0, by: 0, bz: px * 0.64,
+      o: 1,
+      bg: bgFor(it.name),
+      ini: initials(it.name)
+    }));
+    over = null;
+    tip.classList.remove('on', 'mv');
+    resetFooter();
+    placeTiles();
+    if (!raf) loop(performance.now());
+  }
+
+  function resetFooter() {
+    footIcon.hidden = true;
+    footIcon.innerHTML = '';
+    fdesc.textContent = 'Point at one to inspect, drag or scroll in any direction, or right-click to remove.';
+  }
+
+  function drawRoundedRect(c, x, y, w, h, r) {
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r);
+    c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r);
+    c.arcTo(x, y, x + w, y, r);
+    c.closePath();
+  }
+
+  function drawTile(t, x, y, z, alpha) {
+    if (alpha <= 0.01 || z < 2) return;
+    const rad = z * 0.29;
+    const left = x - z / 2, top = y - z / 2;
+    ctx2d.save();
+    ctx2d.globalAlpha = alpha;
+    drawRoundedRect(ctx2d, left, top, z, z, rad);
+    ctx2d.clip();
+    if (t.imgRec.ready && !t.imgRec.failed) {
+      ctx2d.fillStyle = '#18181D';
+      ctx2d.fillRect(left, top, z, z);
+      ctx2d.drawImage(t.imgRec.img, left, top, z, z);
+    } else {
+      ctx2d.fillStyle = t.bg;
+      ctx2d.fillRect(left, top, z, z);
+      ctx2d.fillStyle = '#FFFFFF';
+      ctx2d.font = `700 ${Math.max(8, Math.round(z * 0.36))}px Geist, sans-serif`;
+      ctx2d.textAlign = 'center';
+      ctx2d.textBaseline = 'middle';
+      ctx2d.fillText(t.ini, x, y + 0.5);
+    }
+    ctx2d.restore();
+    // Subtle crisp elevation shadow on picked or hovered tile
+    if (t === randTile) {
+      ctx2d.save();
+      drawRoundedRect(ctx2d, left, top, z, z, rad);
+      ctx2d.lineWidth = 2;
+      ctx2d.strokeStyle = '#9EB8D9';
+      ctx2d.stroke();
+      ctx2d.restore();
+    }
+  }
+
+  function showTipForTile(t, overrideCat) {
+    const cr = canvas.getBoundingClientRect();
+    const halfZ = t.bz * 0.5;
+    const topEdge = cr.top + t.by - halfZ - 8;
+    const botEdge = cr.top + t.by + halfZ + 8;
+    tipN.textContent = t.it.name;
+    tipC.textContent = overrideCat || (t.it.category + (t.it.custom ? ' · Custom' : ''));
+    const tw = tip.offsetWidth || 140;
+    const tx = Math.max(8, Math.min(window.innerWidth - tw - 8, cr.left + t.bx - tw / 2));
+    let ty = topEdge - 36;
+    if (ty < 6) ty = botEdge + 8;
+    tip.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0)`;
+    if (tip.classList.contains('on')) tip.classList.add('mv');
+    tip.classList.add('on');
+    footIcon.hidden = false;
+    footIcon.innerHTML = makeIconHtml(t.it);
+    fdesc.innerHTML = `<b>${escHtml(t.it.name)}</b>${escHtml(t.it.desc || hostOf(t.it.url))}`;
+  }
+
+  function loop(ts) {
+    raf = requestAnimationFrame(loop);
+    const dt = lastFrame ? Math.min(40, ts - lastFrame) : 16;
+    lastFrame = ts;
+
+    const modalOpen = ctxMenu.classList.contains('on') || !!document.querySelector('.ig-modal-bg.on');
+    const isStaticMode = tiles.length <= cols * visRows;
+    const wantSlide = (!isStaticMode && mx < 0 && !grab && !hintCat && !modalOpen && !randTimer && !reduceMotion) ? 1 : 0;
+    slideScale += (wantSlide - slideScale) * (1 - Math.exp(-dt / 260));
+
+    if (!isStaticMode) {
+      if (slideScale > 0.002) {
+        for (let r = 0; r < rowDrift.length; r++) {
+          rowDrift[r].offset += rowDrift[r].speed * slideScale * dt / 1000;
+        }
+      }
+      if (!grab) {
+        panX += velX * dt / 1000;
+        panY += velY * dt / 1000;
+        velX *= Math.exp(-dt / 420);
+        velY *= Math.exp(-dt / 420);
+        if (Math.abs(velX) < 0.02) velX = 0;
+        if (Math.abs(velY) < 0.02) velY = 0;
+        const curCol = Math.floor(panX), curRow = Math.floor(panY);
+        if (curCol !== lastPanCol || curRow !== lastPanRow) {
+          if (Math.hypot(velX, velY) > 1.2) playTick(-4, 0.14);
+          lastPanCol = curCol; lastPanRow = curRow;
+        }
+      }
+    }
+
+    const wantLens = (mx >= 0 && !grab && !modalOpen && !randTimer && !reduceMotion) ? 1 : 0;
+    lens += (wantLens - lens) * (1 - Math.exp(-dt / 95));
+
+    const X = makeWarp(cols, mx >= 0 ? Math.max(0, Math.min(cols, mx)) : cols / 2, isStaticMode ? 0 : lens);
+    const Y = makeWarp(visRows, my >= 0 ? Math.max(0, Math.min(visRows, my)) : visRows / 2, isStaticMode ? 0 : lens);
+    const base = 0.64;
+
+    ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx2d.clearRect(0, 0, W, H);
+
+    // Find closest hovered tile
+    let hit = null, bestD = Infinity;
+    const drawList = [];
+    for (let i = 0; i < tiles.length; i++) {
+      const t = tiles[i];
+      let x, y, z;
+      if (t.isStatic) {
+        const d = mx >= 0 ? Math.hypot(t.sx - lx, t.sy - ly) : Infinity;
+        const boost = (d < t.sp * 1.4 && lens > 0.01) ? 1 + lens * 0.42 * Math.exp(-(d * d) / (t.sp * t.sp * 0.7)) : 1;
+        x = t.sx; y = t.sy; z = t.sp * base * boost;
+      } else {
+        const rd = rowDrift[t.row] ? rowDrift[t.row].offset : 0;
+        const midC = cols / 2, midR = visRows / 2;
+        let wrappedS = ((t.col - panX - rd - midC) % totalCols + totalCols) % totalCols;
+        if (wrappedS > totalCols / 2) wrappedS -= totalCols;
+        wrappedS += midC;
+        let wrappedR = ((t.row - panY - midR) % totalRows + totalRows) % totalRows;
+        if (wrappedR > totalRows / 2) wrappedR -= totalRows;
+        wrappedR += midR;
+        if (wrappedS < -1.5 || wrappedS > cols + 1.5) continue;
+        if (wrappedR < -1.5 || wrappedR > visRows + 1.5) continue;
+        const x0 = X(wrappedS), x1 = X(wrappedS + 1);
+        const y0 = Y(wrappedR), y1 = Y(wrappedR + 1);
+        z = Math.min(x1 - x0, y1 - y0) * px * base;
+        x = ox + ((x0 + x1) / 2) * px;
+        y = oy + ((y0 + y1) / 2) * px;
+      }
+      if (t === randTile) z = Math.max(z, px * 1.25);
+      t.bx = x; t.by = y; t.bz = z;
+      if (lx >= 0 && ly >= 0 && !grab && !modalOpen && !randTimer) {
+        const dd = Math.hypot(x - lx, y - ly);
+        if (dd < bestD && dd < (t.isStatic ? t.sp * 0.75 : px * 0.95)) { bestD = dd; hit = t; }
+      }
+      drawList.push(t);
+    }
+
+    if (hit !== over && !randTimer) {
+      over = hit;
+      canvas.classList.toggle('over', !!over && !grab);
+      if (over) {
+        const tr = Math.round(((over.isStatic ? 0 : (over.col - panX)) % 12) - 4);
+        playTick(tr, 0.22);
+        showTipForTile(over);
+      } else {
+        tip.classList.remove('on', 'mv');
+        resetFooter();
+      }
+    } else if (over && !randTimer && lens > 0.02) {
+      showTipForTile(over);
+    }
+
+    const opK = 1 - Math.exp(-dt / 105);
+    const focusTile = randTile || over;
+    for (let i = 0; i < drawList.length; i++) {
+      const t = drawList[i];
+      let targetO = 1;
+      if (hintCat) targetO = (t.it.category === hintCat) ? 1 : 0.1;
+      else if (focusTile && focusTile !== t && (lens > 0.1 || randTile)) targetO = 0.6;
+      t.o += (targetO - t.o) * opK;
+      if (t !== focusTile) drawTile(t, t.bx, t.by, t.bz, t.o);
+    }
+    if (focusTile) {
+      focusTile.o += (1 - focusTile.o) * opK;
+      drawTile(focusTile, focusTile.bx, focusTile.by, focusTile.bz, 1);
+    }
+  }
+
+  // ---------- 2D Pointer drag, inertia, trackpad wheel (X+Y), click & contextmenu ----------
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    getCtx();
+    grab = { x0: e.clientX, y0: e.clientY, lastX: e.clientX, lastY: e.clientY, t: performance.now(), moved: false };
+    velX = 0; velY = 0;
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    const r = canvas.getBoundingClientRect();
+    lx = e.clientX - r.left;
+    ly = e.clientY - r.top;
+    mx = (lx - ox) / px;
+    my = (ly - oy) / px;
+    if (grab) {
+      const dx = e.clientX - grab.lastX;
+      const dy = e.clientY - grab.lastY;
+      if (Math.hypot(e.clientX - grab.x0, e.clientY - grab.y0) > 6) {
+        grab.moved = true;
+        canvas.classList.add('dragging');
+        tip.classList.remove('on', 'mv');
+      }
+      if (grab.moved && tiles.length > cols * visRows) {
+        const now = performance.now();
+        const dtS = Math.max(0.008, (now - grab.t) / 1000);
+        panX -= dx / px;
+        panY -= dy / px;
+        const vx = (-dx / px) / dtS;
+        const vy = (-dy / px) / dtS;
+        velX = Math.max(-34, Math.min(34, velX + (vx - velX) * 0.35));
+        velY = Math.max(-24, Math.min(24, velY + (vy - velY) * 0.35));
+        grab.t = now;
+      }
+      grab.lastX = e.clientX;
+      grab.lastY = e.clientY;
+    }
+  });
+  function endGrab() {
+    if (!grab) return;
+    const wasDrag = grab.moved;
+    grab = null;
+    canvas.classList.remove('dragging');
+    if (!wasDrag && over) {
+      playOpen();
+      openUrl(over.it.url);
+    }
+  }
+  canvas.addEventListener('pointerup', endGrab);
+  canvas.addEventListener('pointercancel', endGrab);
+  canvas.addEventListener('pointerleave', () => {
+    if (!grab) { mx = -1; my = -1; lx = -9999; ly = -9999; over = null; tip.classList.remove('on', 'mv'); resetFooter(); }
+  });
+  canvas.addEventListener('wheel', (e) => {
+    if (tiles.length <= cols * visRows) return;
+    if (Math.abs(e.deltaX) > 0.5 || Math.abs(e.deltaY) > 0.5) {
+      e.preventDefault();
+      panX += e.deltaX / px;
+      panY += e.deltaY / px;
+      velX = 0; velY = 0;
+    }
+  }, { passive: false });
+  canvas.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    if (over) openCtx(over.it, e.clientX, e.clientY);
+  });
+
+  // ---------- Pick randomly roulette ----------
+  function cancelRandom() {
+    clearTimeout(randTimer);
+    randTimer = null;
+    randTile = null;
+    randBtn.classList.remove('spinning');
+    randLbl.textContent = 'Pick randomly';
+  }
+  randBtn.addEventListener('click', () => {
+    if (randTimer) { cancelRandom(); return; }
+    if (!tiles.length) return;
+    getCtx();
+    randBtn.classList.add('spinning');
+    randLbl.textContent = 'Picking…';
+    const steps = 7;
+    let i = 0;
+    const run = () => {
+      const vis = tiles.filter(t => t.bx >= 28 && t.bx <= W - 28 && t.by >= 20 && t.by <= H - 20);
+      const pool = vis.length >= 4 ? vis : tiles;
+      randTile = pool[Math.floor(Math.random() * pool.length)];
+      playTick(i - 2, 0.24);
+      const isLast = i >= steps - 1;
+      showTipForTile(randTile, isLast ? 'Opening…' : randTile.it.category);
+      if (isLast) {
+        randBtn.classList.remove('spinning');
+        randLbl.textContent = randTile.it.name.length > 14 ? 'Opening…' : randTile.it.name;
+        const winUrl = randTile.it.url;
+        randTimer = setTimeout(() => {
+          playOpen();
+          cancelRandom();
+          tip.classList.remove('on', 'mv');
+          resetFooter();
+          openUrl(winUrl);
+        }, 420);
+        return;
+      }
+      i++;
+      randTimer = setTimeout(run, Math.round(52 + i * i * 5));
+    };
+    run();
+  });
+
+  // ---------- Category tabs with legend highlight ----------
+  function renderCats() {
+    const all = allVisibleItems();
+    catsEl.innerHTML = CATS.map(([k, lbl]) => {
+      const cnt = k === 'All' ? all.length : all.filter(x => x.category === k).length;
+      return `<button type="button" class="ig-pill ${activeCat === k ? 'on' : ''}" data-c="${k}">${lbl} <em>${cnt}</em></button>`;
+    }).join('');
+  }
+  catsEl.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-c]');
+    if (!b) return;
+    activeCat = b.dataset.c;
+    hintCat = null;
+    renderCats(); rebuild();
+  });
+  catsEl.addEventListener('pointerover', (e) => {
+    const b = e.target.closest('[data-c]');
+    hintCat = (b && b.dataset.c !== 'All' && activeCat === 'All') ? b.dataset.c : null;
+  });
+  catsEl.addEventListener('pointerleave', () => { hintCat = null; });
+  document.getElementById('q').addEventListener('input', (e) => { query = e.target.value; rebuild(); });
+
+  // ---------- Curation: Add / Edit / Remove / Undo / Restore ----------
+  function makeIconHtml(it) {
+    const bg = bgFor(it.name), ini = initials(it.name);
+    const primary = it.icon || favUrl(it.url);
+    const fallback = it.icon ? favUrl(it.url) : '';
+    const err = fallback
+      ? `if(!this.dataset.fb){this.dataset.fb='1';this.src='${fallback}';}else{this.replaceWith(Object.assign(document.createElement('span'),{style:'width:100%;height:100%;display:grid;place-items:center;font:700 10px var(--mono);color:#fff;background:${bg}',textContent:'${ini}'}))}`
+      : `this.replaceWith(Object.assign(document.createElement('span'),{style:'width:100%;height:100%;display:grid;place-items:center;font:700 10px var(--mono);color:#fff;background:${bg}',textContent:'${ini}'}))`;
+    return `<img src="${escHtml(primary)}" alt="${escHtml(it.name)}" onerror="${err}">`;
+  }
+  function showToast(msg, actionLabel, onAction) {
+    clearTimeout(toastTimer);
+    toastMsg.textContent = msg;
+    if (actionLabel && onAction) {
+      toastAct.textContent = actionLabel;
+      toastAct.hidden = false;
+      toastAct.onclick = () => { clearTimeout(toastTimer); igToast.classList.remove('on'); onAction(); };
+    } else { toastAct.hidden = true; toastAct.onclick = null; }
+    igToast.classList.add('on');
+    toastTimer = setTimeout(() => igToast.classList.remove('on'), actionLabel ? 5200 : 2600);
+  }
+  function updateRestoreBtn() {
+    const h = hiddenBaseItems();
+    if (h.length) { restoreBtn.textContent = `Restore hidden (${h.length})`; restoreBtn.hidden = false; }
+    else restoreBtn.hidden = true;
+  }
+  function removeItem(it) {
+    if (!it) return;
+    const key = normUrl(it.url);
+    if (it.custom) {
+      const c = loadCustom();
+      const idx = c.findIndex(x => normUrl(x.url) === key);
+      if (idx >= 0) { lastRemoved = { kind: 'custom', item: c.splice(idx, 1)[0] }; saveCustom(c); }
+    } else {
+      const h = loadHidden();
+      if (!h.includes(key)) h.push(key);
+      saveHidden(h);
+      lastRemoved = { kind: 'base', key };
+    }
+    closeCtx(); renderCats(); updateRestoreBtn(); rebuild();
+    showToast(`Removed "${it.name}"`, 'Undo', () => {
+      if (!lastRemoved) return;
+      if (lastRemoved.kind === 'custom') { const c = loadCustom(); c.unshift(lastRemoved.item); saveCustom(c); }
+      else saveHidden(loadHidden().filter(k => k !== lastRemoved.key));
+      lastRemoved = null; renderCats(); updateRestoreBtn(); rebuild(); playTick(2, 0.22);
+    });
+  }
+  function openCtx(it, clientX, clientY) {
+    ctxTarget = it;
+    document.getElementById('ctxIcon').innerHTML = makeIconHtml(it);
+    document.getElementById('ctxName').textContent = it.name;
+    document.getElementById('ctxCat').textContent = it.category + (it.custom ? ' · Custom' : '');
+    document.getElementById('ctxEdit').hidden = !it.custom;
+    tip.classList.remove('on', 'mv');
+    ctxMenu.classList.add('on');
+    const mw = 204, mh = it.custom ? 176 : 146;
+    ctxMenu.style.left = Math.max(8, Math.min(window.innerWidth - mw - 8, clientX)) + 'px';
+    ctxMenu.style.top = Math.max(8, Math.min(window.innerHeight - mh - 8, clientY)) + 'px';
+  }
+  function closeCtx() { ctxMenu.classList.remove('on'); ctxTarget = null; }
+  ctxMenu.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-ctx]');
+    if (!b || !ctxTarget) return;
+    const target = ctxTarget, act = b.dataset.ctx;
+    closeCtx();
+    if (act === 'open') { playOpen(); openUrl(target.url); }
+    else if (act === 'copy') { try { await navigator.clipboard.writeText(cleanHref(target.url)); } catch (_) {} showToast(`Copied link for "${target.name}"`); }
+    else if (act === 'edit') openAddModal(target);
+    else if (act === 'remove') removeItem(target);
+  });
+  document.addEventListener('click', (e) => { if (!e.target.closest('#ctxMenu')) closeCtx(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { closeCtx(); document.getElementById('addBg').classList.remove('on'); document.getElementById('restoreBg').classList.remove('on'); }
+  });
+
+  function renderFormCats() {
+    document.getElementById('inCats').innerHTML = EDIT_CATS.map(([k, lbl, col]) =>
+      `<button type="button" class="${formCat === k ? 'on' : ''}" data-fc="${k}"><i style="background:${col}"></i>${lbl}</button>`
+    ).join('');
+  }
+  function updateUrlPreview(val) {
+    const prev = document.getElementById('urlPrev'), h = hostOf(val);
+    if (!val.trim() || !h.includes('.')) { prev.textContent = '?'; return; }
+    prev.innerHTML = `<img src="${escHtml(favUrl(val))}" alt="" onerror="this.replaceWith(document.createTextNode('${escHtml(initials(h))}'))">`;
+  }
+  function openAddModal(existing) {
+    editingKey = existing ? normUrl(existing.url) : null;
+    document.getElementById('addHeading').textContent = existing ? 'Edit reference' : 'Add reference';
+    document.getElementById('addSubmit').textContent = existing ? 'Save changes' : 'Add reference';
+    document.getElementById('inUrl').value = existing ? existing.url : '';
+    document.getElementById('inName').value = existing ? existing.name : '';
+    document.getElementById('inDesc').value = existing ? (existing.desc || '') : '';
+    document.getElementById('addErr').innerHTML = '';
+    formCat = existing ? existing.category : (activeCat !== 'All' ? activeCat : 'Web references');
+    renderFormCats(); updateUrlPreview(document.getElementById('inUrl').value);
+    document.getElementById('addBg').classList.add('on');
+    setTimeout(() => document.getElementById('inUrl').focus(), 20);
+  }
+  document.getElementById('addBtn').addEventListener('click', () => openAddModal(null));
+  document.querySelectorAll('[data-close]').forEach(btn => btn.addEventListener('click', () => document.getElementById(btn.dataset.close).classList.remove('on')));
+  document.querySelectorAll('.ig-modal-bg').forEach(bg => bg.addEventListener('click', (e) => { if (e.target === bg) bg.classList.remove('on'); }));
+  document.getElementById('inCats').addEventListener('click', (e) => { const b = e.target.closest('[data-fc]'); if (b) { formCat = b.dataset.fc; renderFormCats(); } });
+  document.getElementById('inUrl').addEventListener('input', (e) => { updateUrlPreview(e.target.value); document.getElementById('addErr').innerHTML = ''; });
+  document.getElementById('inUrl').addEventListener('blur', (e) => { const n = document.getElementById('inName'); if (!n.value.trim() && e.target.value.trim()) n.value = titleFromHost(e.target.value); });
+  document.getElementById('addForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const urlRaw = document.getElementById('inUrl').value.trim();
+    const name = document.getElementById('inName').value.trim();
+    const desc = document.getElementById('inDesc').value.trim();
+    const errEl = document.getElementById('addErr');
+    const href = cleanHref(urlRaw), key = normUrl(href);
+    if (!urlRaw || !hostOf(href).includes('.')) { errEl.textContent = 'Enter a valid website address (e.g. linear.app).'; return; }
+    if (!name) { errEl.textContent = 'Give this reference a name.'; return; }
+    const hidden = loadHidden();
+    if (!editingKey && hidden.includes(key)) {
+      errEl.innerHTML = `<span>This site is currently hidden.</span><button type="button" id="unhideInline">Restore it</button>`;
+      document.getElementById('unhideInline').onclick = () => {
+        saveHidden(hidden.filter(k => k !== key)); document.getElementById('addBg').classList.remove('on');
+        renderCats(); updateRestoreBtn(); rebuild(); showToast(`Restored "${name}"`);
+      };
+      return;
+    }
+    const custom = loadCustom();
+    const ex = allVisibleItems().find(x => normUrl(x.url) === key);
+    if (ex && key !== editingKey) { errEl.textContent = `Already in references as "${ex.name}".`; return; }
+    if (editingKey) {
+      const idx = custom.findIndex(c => normUrl(c.url) === editingKey);
+      if (idx >= 0) { custom[idx] = Object.assign({}, custom[idx], { name, url: href, category: formCat, desc }); saveCustom(custom); }
+      showToast(`Updated "${name}"`);
+    } else {
+      custom.unshift({ id: 'c_' + Date.now().toString(36), name, url: href, category: formCat, desc: desc || hostOf(href), createdAt: Date.now() });
+      saveCustom(custom); showToast(`Added "${name}" to ${formCat}`);
+    }
+    document.getElementById('addBg').classList.remove('on');
+    renderCats(); updateRestoreBtn(); rebuild(); playTick(4, 0.24);
+  });
+
+  function openRestoreModal() {
+    const h = hiddenBaseItems(), rl = document.getElementById('restoreList');
+    if (!h.length) { document.getElementById('restoreBg').classList.remove('on'); return; }
+    rl.innerHTML = h.map(it => `<div class="ig-rrow"><div class="ig-rrow-l"><span class="ric">${makeIconHtml(it)}</span><div style="min-width:0;"><b>${escHtml(it.name)}</b><small>${escHtml(it.category)}</small></div></div><button type="button" class="ig-btn" data-unhide="${escHtml(normUrl(it.url))}">Restore</button></div>`).join('');
+    document.getElementById('restoreBg').classList.add('on');
+  }
+  restoreBtn.addEventListener('click', openRestoreModal);
+  document.getElementById('restoreList').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-unhide]');
+    if (!b) return;
+    saveHidden(loadHidden().filter(k => k !== b.dataset.unhide));
+    renderCats(); updateRestoreBtn(); rebuild(); openRestoreModal();
+  });
+  document.getElementById('restoreAllBtn').addEventListener('click', () => {
+    const cnt = hiddenBaseItems().length;
+    saveHidden([]); document.getElementById('restoreBg').classList.remove('on');
+    renderCats(); updateRestoreBtn(); rebuild(); showToast(`Restored ${cnt} reference${cnt === 1 ? '' : 's'}`);
+  });
+
+    canvas.style.touchAction = 'none';
+  window.addEventListener('resize', resize);
+  renderCats();
+  updateRestoreBtn();
+  resize();
+  rebuild();
+  syncHiddenFromHost();
+})();
+</script>
+</body>
+</html>

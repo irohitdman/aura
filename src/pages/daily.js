@@ -147,7 +147,7 @@ const setPins = (k, arr) => localStorage.setItem('daily.pins.' + k, JSON.stringi
 const ORBIT_SITES = [
   { name: 'Muzli', tag: 'Visuals & Feed', url: 'https://me.muz.li/', logo: 'https://me.muz.li/icon.png?v=12' },
   { name: 'Designer Daily Report', tag: 'Daily Briefing', url: 'https://app.designerdailyreport.com/', logo: 'https://app.designerdailyreport.com/favicon.png' },
-  { name: 'Sidebar', tag: 'Design Articles', url: 'https://sidebar.io/', logo: 'https://sidebar.io/img/sidebar_favicon.svg' },
+  { name: 'Sidebar', tag: 'Design Articles', url: 'https://sidebar.io/', logo: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23F36C3D'/%3E%3Crect x='8' y='9' width='16' height='3' rx='1.5' fill='%23FFFFFF'/%3E%3Crect x='8' y='14.5' width='12' height='3' rx='1.5' fill='%23FFFFFF'/%3E%3Crect x='8' y='20' width='16' height='3' rx='1.5' fill='%23FFFFFF'/%3E%3C/svg%3E" },
   { name: 'The FWA', tag: 'Cutting-Edge Web', url: 'https://thefwa.com/', logo: 'https://thefwa.com/favicon.svg' },
   { name: 'Awwwards', tag: 'Site of the Day', url: 'https://www.awwwards.com/', logo: 'https://www.awwwards.com/apple-touch-icon.png' },
   { name: 'Seesaw', tag: 'Curated Sites', url: 'https://www.seesaw.website/', logo: 'https://www.seesaw.website/favicon.ico' },
@@ -160,45 +160,98 @@ const ORBIT_SITES = [
   { name: 'Fontshare', tag: 'Free Typefaces', url: 'https://www.fontshare.com/', logo: 'https://www.fontshare.com/static/favicon.png' }
 ];
 
+let lastInspected = null;
+let swToastTimer = null;
+
+function greetingText(hour) {
+  if (hour < 12) return 'Good morning';
+  if (hour < 17) return 'Good afternoon';
+  return 'Good evening';
+}
+
+function showSwatchToast(hex) {
+  let t = $('#ntSwToast');
+  if (!t) {
+    t = document.createElement('div');
+    t.id = 'ntSwToast';
+    t.className = 'nt-sw-toast';
+    document.body.appendChild(t);
+  }
+  t.textContent = 'Copied ' + hex;
+  t.classList.add('on');
+  clearTimeout(swToastTimer);
+  swToastTimer = setTimeout(() => t.classList.remove('on'), 1400);
+}
+
+async function syncLastInspected() {
+  try {
+    const res = await A.call('lib:list', { kind: 'website' });
+    const list = res && Array.isArray(res.saves) ? res.saves : [];
+    lastInspected = list[0] || null;
+  } catch (_) {
+    lastInspected = null;
+  }
+}
+
+function renderInspectZone() {
+  if (!lastInspected) {
+    return `<div class="nt-inspect" aria-label="Inspect">
+      <div class="nt-insp-top">
+        <div class="nt-insp-id"><span class="nt-insp-lbl">Inspect any tab</span></div>
+        <button type="button" class="nt-insp-cta" data-inspect="look">Inspect <kbd>⌘I</kbd></button>
+      </div>
+      <div class="nt-insp-empty">Open a website and press ⌘I to pull its palette, typefaces, and layout tokens.</div>
+    </div>`;
+  }
+  const s = lastInspected;
+  const cols = (s.look && Array.isArray(s.look.colours) ? s.look.colours : [])
+    .slice(0, 5)
+    .map(c => c.hex)
+    .filter(Boolean);
+  const face = s.look && Array.isArray(s.look.faces) && s.look.faces[0] ? s.look.faces[0].family : '';
+  const shortTitle = String(s.title || s.host || 'Last site').split(/[—–|]/)[0].trim();
+  const swatchesHtml = (cols.length ? cols : ['#0B0B0B', '#18181B', '#F2F2F2', '#F57327', '#9EB8D9'])
+    .map(hex => `<button type="button" class="nt-sw" data-copy-hex="${esc(hex)}" title="Copy ${esc(hex)}" aria-label="Copy ${esc(hex)}" style="background:${esc(hex)}"></button>`)
+    .join('');
+  return `<div class="nt-inspect" aria-label="Last inspected site">
+    <div class="nt-insp-top">
+      <div class="nt-insp-id">
+        <span class="nt-insp-lbl" title="Last inspected · ${esc(s.title || s.host)}">Last inspected · ${esc(shortTitle)}</span>
+        <span class="nt-insp-age">${esc(ago(s.updatedAt || s.created))}</span>
+      </div>
+      <button type="button" class="nt-insp-cta" data-inspect="look">Inspect <kbd>⌘I</kbd></button>
+    </div>
+    <div class="nt-insp-bot">
+      <div class="nt-swatches">${swatchesHtml}</div>
+      ${face ? `<span class="nt-insp-face" title="${esc(face)}">${esc(face)}</span>` : ''}
+      <div class="nt-insp-tools">
+        <button type="button" class="nt-insp-tool" data-inspect="look" title="Inspect colors">Color</button>
+        <button type="button" class="nt-insp-tool" data-inspect="look" title="Inspect typography">Type</button>
+        <button type="button" class="nt-insp-tool" data-inspect="look" title="Capture area">Area</button>
+      </div>
+    </div>
+  </div>`;
+}
+
 function render() {
   const now = new Date();
   const dateLine = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
-  const radius = 216;
-  const ringTiles = ORBIT_SITES.map((s, i) => {
-    const angle = (i / ORBIT_SITES.length) * Math.PI * 2 - Math.PI / 2;
-    const tx = Math.round(Math.cos(angle) * radius) + 'px';
-    const ty = Math.round(Math.sin(angle) * radius) + 'px';
-    return `<button type="button" class="orbit-bub" data-name="${esc(s.name)}" data-orbit-url="${esc(s.url)}" data-orbit-cap="${esc(s.name)} · ${esc(s.tag)}" style="--tx:${tx};--ty:${ty}" aria-label="${esc(s.name)} — ${esc(s.tag)}"><span class="orbit-bub-in"><img src="${esc(s.logo)}" alt="${esc(s.name)}" width="30" height="30"${s.lightBg ? ' class="on-light"' : ''}></span></button>`;
-  }).join('');
+  const greet = greetingText(now.getHours());
   $('#dy').innerHTML = `
-    <section class="nt-hero" aria-label="New Tab">
-      <div class="nt-brand">
-        <img class="nt-logo" src="/assets/icon.png" width="44" height="44" alt="Aura">
-        <div class="nt-brand-copy">
-          <h1 class="nt-title">Aura</h1>
+    <header class="nt-band" aria-label="New Tab">
+      <div class="nt-band-left">
+        <div class="nt-greet-row">
           <p class="nt-sub">${esc(dateLine)}</p>
+          <h1 class="nt-title">${esc(greet)}</h1>
+        </div>
+        <div class="nt-search-wrap">
+          <label class="nt-search">${icon('search', 16)}<input id="q" placeholder="Search the web, your Library, or type a URL" aria-label="Search the web, your Library, or type a URL" autocomplete="off" spellcheck="false" autofocus><kbd>Return</kbd></label>
+          <div class="nt-sug" id="ntSug" hidden></div>
         </div>
       </div>
-      <div class="nt-search-wrap">
-        <label class="dyq nt-search">${icon('search', 18)}<input id="q" placeholder="Search the web or enter an address" aria-label="Search the web or enter an address" autocomplete="off" spellcheck="false" autofocus><kbd>⏎</kbd></label>
-        <div class="nt-sug" id="ntSug" hidden></div>
-      </div>
-      <div class="nt-links">
-        <button type="button" class="nt-pill" data-open="aura://library/">${icon('library', 13)}Library</button>
-        <button type="button" class="nt-pill" data-open="aura://history/">${icon('clock', 13)}History</button>
-        <button type="button" class="nt-pill" data-open="aura://downloads/">${icon('download', 13)}Downloads</button>
-        <button type="button" class="nt-pill" data-open="aura://settings/">${icon('sliders', 13)}Settings</button>
-      </div>
-    </section>
-    <section class="orbit-sec" aria-label="Inspiration Ring">
-      <div class="orbit-stage">
-        <div class="orbit-center-copy">
-          <h2>Design inspiration, one click away</h2>
-          <button type="button" class="orbit-rand-btn" id="orbitRand">Pick randomly</button>
-          <span class="orbit-cap" id="orbitCap">Opens in a new tab</span>
-        </div>
-        <div class="orbit-ring-wrap">${ringTiles}</div>
-      </div>
+    </header>
+    <section class="orbit-sec" aria-label="Curated references">
+      <iframe src="inspire-grid.html" title="Curated references"></iframe>
     </section>`;
   const q = $('#q');
   if (q && document.hasFocus()) q.focus();
@@ -210,6 +263,22 @@ document.addEventListener('mouseover', (e) => {
   if (b && cap) cap.textContent = b.dataset.orbitCap;
 });
 document.addEventListener('click', async (e) => {
+  const sw = e.target.closest('[data-copy-hex]');
+  if (sw) {
+    e.preventDefault();
+    const hex = sw.dataset.copyHex;
+    try { await A.call('copy', { text: hex }); } catch (_) {
+      try { await navigator.clipboard.writeText(hex); } catch (__) {}
+    }
+    showSwatchToast(hex);
+    return;
+  }
+  const insp = e.target.closest('[data-inspect]');
+  if (insp) {
+    e.preventDefault();
+    try { await A.call('daily:inspect', { mode: insp.dataset.inspect || 'look' }); } catch (_) {}
+    return;
+  }
   const ob = e.target.closest('[data-orbit-url]');
   if (ob) {
     e.preventDefault();
@@ -345,13 +414,17 @@ document.addEventListener('keydown', (e) => {
 });
 async function loadDaily() {
   try { liveData = await A.call('daily:data'); } catch (_) {}
-  await syncSaved();
+  await Promise.all([syncSaved(), syncLastInspected()]);
   render();
 }
 A.on(w => {
   if (w === 'theme') setTimeout(render, 50);
   if (w === 'daily') loadDaily();
-  if (w === 'library') syncSaved().then(render);
+  if (w === 'inspire') {
+    const f = document.querySelector('iframe[src*="inspire-grid"]');
+    if (f && f.contentWindow) f.contentWindow.postMessage({ type: 'aura-inspire-sync' }, '*');
+  }
+  if (w === 'library') Promise.all([syncSaved(), syncLastInspected()]).then(render);
 });
 loadDaily();
 render();

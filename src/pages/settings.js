@@ -10,7 +10,7 @@ const SPACE_PATHS = {
   home: 'M4.5 11L12 4.5l7.5 6.5M6.5 9.5v10h11v-10', briefcase: 'M4 8h16v11H4zM9 8V5.5h6V8M4 13h16',
   compass: 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17zM15.5 8.5l-2 5-5 2 2-5z', star: 'M12 4l2.4 5 5.4.7-4 3.8 1 5.4-4.8-2.6-4.8 2.6 1-5.4-4-3.8 5.4-.7z'
 };
-let S = null, pw = [], pwLocked = false, pwCount = 0, exts = [], hist = [], histQ = '', revealed = {}, pwTimers = {}, extDraft = '', extBusy = false, extMsg = null, aiDraft = null, aiShowKey = false, aiBusy = false, aiMsg = null, aiModelsByProv = {}, aiModelsBusy = false;
+let S = null, pw = [], pwLocked = false, pwCount = 0, exts = [], hist = [], histQ = '', revealed = {}, pwTimers = {}, extDraft = '', extBusy = false, extMsg = null, aiDraft = null, aiShowKey = false, aiBusy = false, aiMsg = null, aiModelsByProv = {}, aiModelsBusy = false, didHashScroll = false;
 
 async function fetchAiModels() {
   const ai = aiDraft || (S && S.settings && S.settings.ai) || { provider: 'gemini', apiKey: '' };
@@ -55,12 +55,13 @@ function draw() {
 
   h += `<section id="general"><h2>General</h2><p>How Aura opens and searches.</p>
     <div class="set"><span><b>Default browser</b><small>${S.isDefault ? 'Links you open from other apps open in Aura.' : S.packaged ? 'macOS asks you to confirm.' : 'Works from the installed Aura.app, not a development run.'}</small></span>${S.isDefault ? `<span class="ok">${icon('check', 14)}Aura is your default</span>` : `<button class="btn pri" data-act="default">Make Aura the default</button>`}</div>
-    <div class="set"><span><b>Search engine</b><small>Used by the command bar, Daily and the address.</small></span><select data-sel="search">${S.engines.map(e => `<option value="${e.id}" ${s.search === e.id ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select></div>
-    <div class="set"><span><b>Chrome</b><small>Websites keep their own colours.</small></span>${seg('theme', ui.theme, [['dark', 'Dark'], ['light', 'Light'], ['system', 'Match macOS']])}</div>
-    <div class="set"><span><b>Text size</b><small>Scale the browser interface and Aura pages for easier reading.</small></span>${seg('textSize', ui.textSize || 'sleek', [['sleek', 'Sleek'], ['normal', 'Normal'], ['large', 'Bumped Up']])}</div>
-    <div class="set"><span><b>Sidebar</b><small>${ui.toolbar === false ? (isMac ? 'Toolbar hidden: toggles between Hidden and Sticky (⌘⇧1 / ⌘⇧3).' : 'Toolbar hidden: toggles between Hidden and Sticky.') : (isMac ? 'Click the sidebar icon to cycle Hidden → Collapsed → Sticky, or use ⌘⇧1–3.' : 'Click the sidebar icon to cycle Hidden → Collapsed → Sticky.')}</small></span>${seg('sidebar', ui.toolbar === false && ui.sidebar === 'icons' ? 'full' : ui.sidebar, ui.toolbar === false ? [['hidden', 'Hidden'], ['full', 'Sticky']] : [['hidden', 'Hidden'], ['icons', 'Collapsed'], ['full', 'Sticky']])}</div>
-    <div class="set"><span><b>Toolbar</b><small>Hide the top bar to manage URL, navigation &amp; tools in the sidebar (${isMac ? '⌥⌘B' : 'Alt+Ctrl+B'}).</small></span>${seg('toolbar', ui.toolbar === false ? 'hide' : 'show', [['show', 'Show'], ['hide', 'Hide (Sidebar only)']])}</div>
-    <div class="set"><span><b>Auto Picture-in-Picture</b><small>Float playing videos or music in PiP when switching to another app.</small></span>${tog(s.autoPip !== false, 'settings.autoPip')}</div>
+    <div class="set"><span><b>Search engine</b><small>Used by the command bar (⌘L) and New Tab.</small></span><select data-sel="search">${S.engines.map(e => `<option value="${e.id}" ${s.search === e.id ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select></div>
+    <div class="set"><span><b>Chrome</b><small>Websites keep their own colors.</small></span>${seg('theme', ui.theme, [['dark', 'Dark'], ['light', 'Light'], ['system', 'Match macOS']])}</div>
+    <div class="set"><span><b>Text size</b><small>Scale the browser interface and Aura pages for easier reading.</small></span>${seg('textSize', ui.textSize || 'sleek', [['sleek', 'Compact'], ['normal', 'Default'], ['large', 'Large']])}</div>
+    <div class="set"><span><b>Curated references</b><small>${(() => { try { const cnt = typeof S.inspireHiddenCount === 'number' ? S.inspireHiddenCount : JSON.parse(localStorage.getItem('aura_inspire_hidden') || '[]').length; return cnt ? `${cnt} hidden reference${cnt === 1 ? '' : 's'} can be restored.` : 'All 331 default references are visible on New Tab.'; } catch (_) { return 'Manage references shown on New Tab.'; } })()}</small></span><button class="btn sm" data-act="restoreInspire">Restore defaults</button></div>
+    <div class="set"><span><b>Sidebar</b><small>${isMac ? 'Click the sidebar icon to cycle Hidden → Collapsed → Sticky, or use ⌘⇧1–3.' : 'Click the sidebar icon to cycle Hidden → Collapsed → Sticky.'}</small></span>${seg('sidebar', ui.sidebar, [['hidden', 'Hidden'], ['icons', 'Collapsed'], ['full', 'Sticky']])}</div>
+    <div class="set"><span><b>Toolbar</b><small>Keep the top bar Sticky, or set it to Hidden to manage URL, navigation &amp; tools in the sidebar (${isMac ? '⌥⌘B' : 'Alt+Ctrl+B'}).</small></span>${seg('toolbar', ui.toolbar === false ? 'hidden' : 'sticky', [['hidden', 'Hidden'], ['sticky', 'Sticky']])}</div>
+    <div class="set"><span><b>Auto Picture-in-Picture</b><small>Float playing videos and music streams when switching apps. Background site videos are ignored.</small></span>${tog(s.autoPip !== false, 'settings.autoPip')}</div>
   </section>`;
 
   const ai = aiDraft || s.ai || { provider: 'gemini', model: '', apiKey: '', translateTo: 'English' };
@@ -73,6 +74,7 @@ function draw() {
     <div class="set"><span><b>Model</b><small>Available models for ${esc(aiMeta.label)}.</small></span><span class="a"><select id="aiModel" style="width:220px" aria-label="AI Model">${modelOpts.map(m => `<option value="${esc(m)}" ${activeModel === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select><button class="btn sm" data-act="aiRefreshModels" ${aiModelsBusy ? 'disabled' : ''}>${aiModelsBusy ? 'Loading…' : 'Refresh'}</button></span></div>
     <div class="set"><span><b>API Key</b><small>Get a key from <a href="${esc(aiMeta.keyUrl)}" data-open="${esc(aiMeta.keyUrl)}">${esc(aiMeta.label)}</a>.</small></span><span class="a"><input id="aiKey" class="q" type="${aiShowKey ? 'text' : 'password'}" style="width:220px;height:34px;padding:0 10px" value="${esc(ai.apiKey || '')}" placeholder="Paste API key…" spellcheck="false"><button class="btn sm" data-act="aiToggleKey">${aiShowKey ? 'Hide' : 'Show'}</button></span></div>
     <div class="set"><span><b>Translate to</b><small>Target language when right-clicking text → Translate.</small></span><input id="aiLang" class="q" style="width:160px;height:34px;padding:0 10px" value="${esc(ai.translateTo || 'English')}" placeholder="English" spellcheck="false"></div>
+    <div class="set"><span><b>Library Re-tagging</b><small>Re-analyze previously saved items with the latest AI tagging rules.</small></span><button class="btn sm" data-act="aiRetagAll" ${aiBusy ? 'disabled' : ''}>${aiBusy ? 'Working…' : 'Re-tag all'}</button></div>
     <div class="row"><button class="btn pri" data-act="aiSave" ${aiBusy ? 'disabled' : ''}>Save AI Settings</button><button class="btn" data-act="aiTest" ${aiBusy ? 'disabled' : ''}>${aiBusy ? 'Testing…' : 'Test Key'}</button></div>
     ${aiMsg ? `<div class="ext-msg ${aiMsg.err ? 'err' : 'ok'}" style="margin-top:10px">${esc(aiMsg.text)}</div>` : ''}
   </section>`;
@@ -80,7 +82,7 @@ function draw() {
   h += `<section id="spaces"><h2>Spaces</h2><p>Each Space keeps its own tabs, logins and theme, like a separate account. ⌃1 to ⌃4 switch between the first four. Right-click a Space in the sidebar to delete it.</p>
     ${S.spaces.map(sp => `<div class="sp"><span class="bd" style="color:${S.colours[sp.color]}"><svg class="i" viewBox="0 0 24 24"><path d="${SPACE_PATHS[sp.icon] || SPACE_PATHS.star}"/></svg></span>
       <input type="text" value="${esc(sp.name)}" data-spname="${sp.id}" maxlength="40" spellcheck="false">
-      <div class="dots">${Object.entries(S.colours).map(([k, hex]) => `<button class="${sp.color === k ? 'on' : ''}" style="background:${hex}" data-spcol="${sp.id}" data-v="${k}" title="${k}"></button>`).join('')}</div>
+      <div class="dots">${Object.entries(S.colours).map(([k, hex]) => `<button class="${sp.color === k ? 'on' : ''}" style="background:${hex}" data-spcol="${sp.id}" data-v="${k}" title="${k}" aria-label="${esc(k)} color" aria-pressed="${sp.color === k}"></button>`).join('')}</div>
       <span style="color:var(--mute);font-size:12px;width:70px;text-align:right">${sp.color === 'graphite' ? 'No tint' : 'Tint ' + (sp.tint ?? 24)}</span></div>`).join('')}
   </section>`;
 
@@ -106,7 +108,7 @@ function draw() {
   h += `<section id="extensions"><h2>Extensions</h2><p>Paste a Chrome Web Store link or 32-character Extension ID, or pick a <code>.crx</code> / <code>.zip</code> package. Aura unpacks it into <code>extensions/</code> and loads it automatically. Electron supports a subset of Chrome extension APIs.</p>
     <div class="ext-bar">
       <input id="extIn" type="text" placeholder="https://chromewebstore.google.com/detail/... or 32-char ID" value="${esc(extDraft)}" ${extBusy ? 'disabled' : ''}>
-      <button class="btn primary" data-act="extInstall" ${extBusy ? 'disabled' : ''}>${extBusy ? 'Installing…' : 'Install'}</button>
+      <button class="btn pri" data-act="extInstall" ${extBusy ? 'disabled' : ''}>${extBusy ? 'Installing…' : 'Install'}</button>
     </div>
     ${extMsg ? `<div class="ext-msg ${extMsg.err ? 'err' : 'ok'}">${esc(extMsg.text)}</div>` : ''}
     ${exts.length ? exts.map(x => `<div class="set"><span><b>${esc(x.name)} ${x.version ? `<span style="color:var(--mute);font-weight:400">${esc(x.version)}</span>` : ''}</b><small class="trunc">${esc(x.path)}${x.loaded ? '' : ' · couldn’t load'}</small></span><button class="btn sm" data-ext="${esc(x.path)}">Remove</button></div>`).join('') : `<div class="note">No extensions added.</div>`}
@@ -120,15 +122,15 @@ function draw() {
     <div class="set"><span><b>Keep history</b><small>Used by History (⌘Y) and the command bar's suggestions.</small></span>${tog(s.keepHistory, 'settings.keepHistory')}</div>
     ${extAllowCount ? `<div class="set"><span><b>Always-allowed desktop app redirects (${extAllowCount})</b><small>Sites permitted to hand off OAuth/deep links directly to desktop apps like Paper.</small></span><button class="btn" data-act="clearExtApps">Reset</button></div>` : ''}
     <div class="set"><span><b>Clear history and cache</b><small>Logins and saves stay.</small></span><button class="btn" data-act="clearHist">Clear</button></div>
-    <div class="set"><span><b>Clear cookies and site data in every Space</b><small>Signs you out of every site.</small></span><button class="btn" data-act="clearSites">Clear…</button></div>
+    <div class="set"><span><b>Clear site data (all Spaces)</b><small>Signs you out of every site.</small></span><button class="btn" data-act="clearSites">Clear…</button></div>
   </section>`;
 
   const K = (k, d) => `<div><kbd>${k}</kbd></div><div>${d}</div>`;
   h += `<section id="shortcuts"><h2>Shortcuts</h2><p>Shown at the end of each tab row when the pointer is over the sidebar.</p><div class="keys">
     ${K('⌘T', 'New tab (Daily)')}${K('⌘W', 'Close tab')}${K('⌘⇧T', 'Reopen closed tab')}${K('⌘1 to ⌘9', 'Go to tab 1 to 9, top to bottom')}${K('⌃1 to ⌃4', 'Switch Space')}
-    ${K('⌘K', 'Find: address, tabs or a save described in words')}${K('⌘L', 'Edit the address')}${K('⌘F', 'Find in page')}${K('⌘[ and ⌘]', 'Back and forward')}${K('⌘R', 'Reload')}
-    ${K('⌘S', 'Save to Library…')}${K('⌘⇧S', 'Save website')}${K('⌥⌘T', 'Save a typeface')}${K('⌥⌘C', 'Save a colour')}${K('⌘⇧A', 'Save an area')}${K('⌘I', 'This page panel')}${K('⌘J', 'Aura Farming (AI)')}${K('⇧⌘I', 'Inspiration Zone')}${K('⌘⇧O', 'Library')}
-    ${K('⌘D', 'Pin or unpin the tab')}${K('⌘⇧\\', 'Toggle Split View')}${K('⌥⌘B', 'Toggle toolbar')}${K('⌘⇧1 / 2 / 3', 'Sidebar: sticky, collapsed, hidden')}${K('⌘\\', 'Show or hide the sidebar')}${K('⌘⇧N', 'New Space')}
+    ${K('⌘L', 'Address bar: open sites, switch tabs, or find saves')}${K('⌘F', 'Find in page')}${K('⌘[ and ⌘]', 'Back and forward')}${K('⌘R', 'Reload')}
+    ${K('⌘S', 'Save to Library…')}${K('⌘⇧S', 'Save website')}${K('⌥⌘T', 'Save a typeface')}${K('⌥⌘C', 'Save a color')}${K('⌘⇧A', 'Save an area')}${K('⌘I', 'Inspect')}${K('⌘J', 'Aura AI')}${K('⌘⇧I', 'Curated references')}${K('⌘⇧O', 'Library')}
+    ${K('⌘D', 'Pin or unpin the tab')}${K('⌘⇧\\', 'Toggle Split View')}${K('⌥⌘B', 'Toolbar: Hidden / Sticky')}${K('⌘⇧1 / 2 / 3', 'Sidebar: Sticky, Collapsed, Hidden')}${K('⌘\\', 'Sidebar: Hidden / Sticky')}${K('⌘⇧N', 'New Space')}
     ${K('⌘Y', 'History')}${K('⌥⌘L', 'Downloads')}${K('⌥⌘I', 'Developer tools')}${K('⌘,', 'Settings')}</div></section>`;
 
   h += `<section id="feedback"><h2>Help &amp; Feedback</h2><p>Get oriented with the guide, request a feature, or report a bug in Aura Version 2.</p>
@@ -146,7 +148,6 @@ function draw() {
         <h3>Aura Version ${esc(S.version)}</h3>
         <p>A Mac browser for designers, named for the ring of light around the moon. Its icon is the view from the moon’s surface, with the Earth coming up over the horizon.</p>
         <div class="about-meta">Icon: Earthrise · Electron ${esc(S.electron)} · Chromium ${esc(S.chrome)}</div>
-        <div class="row" style="margin-top:10px"><button class="btn sm" data-act="replayWelcome">Welcome &amp; Aura guide</button></div>
       </div>
     </div>
     <div class="about-grid">
@@ -163,13 +164,22 @@ function draw() {
         <p>The moon is set in halftone, the dots of a printed picture. The dots grow and shrink with the light, so the horizon, the craters and the curve of the moon come from dot size alone. Aura remembers what you save by how it looks, and the halftone says so: this is a browser that reads images.</p>
       </div>
       <div class="about-card">
-        <b>The one colour</b>
-        <p>The blue Earth is the only colour in the icon. It plays the same part as the accent signal light in the browser. Inside the app, the Earth stays in the icon while the chrome keeps its quiet charcoal and aluminium so the page stays loud.</p>
+        <b>The one color</b>
+        <p>The blue Earth is the only color in the icon. It plays the same part as the accent signal light in the browser. Inside the app, the Earth stays in the icon while the chrome keeps its quiet charcoal and aluminum so the page stays loud.</p>
       </div>
     </div>
   </section>`;
+  const main = $('#main');
+  const prevTop = main ? main.scrollTop : 0;
   $('#in').innerHTML = h;
-  if (location.hash) { const el = document.querySelector(location.hash); if (el) el.scrollIntoView(); }
+  if (!didHashScroll && location.hash) {
+    didHashScroll = true;
+    const el = document.querySelector(location.hash);
+    if (el) el.scrollIntoView();
+  } else {
+    didHashScroll = true;
+    if (main) main.scrollTop = prevTop;
+  }
   spy();
 }
 
@@ -212,7 +222,7 @@ document.addEventListener('click', async (e) => {
   if (t) { const [g, k] = t.dataset.tog.split('.'); return setv(t.dataset.tog, !S[g][k]); }
   const sg = e.target.closest('[data-seg]');
   if (sg) {
-    if (sg.dataset.seg === 'toolbar') return setv('ui.toolbar', sg.dataset.v !== 'hide');
+    if (sg.dataset.seg === 'toolbar') return setv('ui.toolbar', sg.dataset.v === 'sticky');
     return setv('ui.' + sg.dataset.seg, sg.dataset.v);
   }
   const c = e.target.closest('[data-spcol]');
@@ -242,7 +252,7 @@ document.addEventListener('click', async (e) => {
         setTimeout(() => { p.innerHTML = icon('copy', 13); }, 1800);
       }
     }
-    if (p.dataset.pw === 'remove') { if (confirm('Delete this saved password?')) { await A.call('pw:remove', { id }); load(); } }
+    if (p.dataset.pw === 'remove') { if (await auraConfirm('This saved login will be removed from macOS Keychain.', { title: 'Delete saved password?', confirmLabel: 'Delete', danger: true })) { await A.call('pw:remove', { id }); load(); } }
     return;
   }
   const x = e.target.closest('[data-ext]');
@@ -252,10 +262,18 @@ document.addEventListener('click', async (e) => {
   const a = e.target.closest('[data-act]');
   if (!a) return;
   if (a.dataset.act === 'default') { await A.call('default:set'); setTimeout(load, 1500); }
+  if (a.dataset.act === 'restoreInspire') {
+    try { localStorage.removeItem('aura_inspire_hidden'); } catch (_) {}
+    try { await A.call('inspire:restore'); } catch (_) {}
+    if (S) S.inspireHiddenCount = 0;
+    a.textContent = 'Restored';
+    setTimeout(() => draw(), 1100);
+    return;
+  }
   if (a.dataset.act === 'pwUnlock') { await A.call('pw:unlock'); return load(); }
   if (a.dataset.act === 'pwLock') { revealed = {}; await A.call('pw:lock'); return load(); }
   if (a.dataset.act === 'clearExtApps') { await A.call('settings:set', { settings: { externalApps: {} } }); return load(); }
-  if (a.dataset.act === 'import') { const n = await A.call('pw:import'); if (n) alert(n + (n === 1 ? ' password' : ' passwords') + ' imported.'); load(); }
+  if (a.dataset.act === 'import') { const n = await A.call('pw:import'); if (n) await auraAlert(n + (n === 1 ? ' password' : ' passwords') + ' imported.', { title: 'Passwords imported' }); load(); }
   if (a.dataset.act === 'ext') { const r = await A.call('ext:add'); if (r && r.error) extMsg = { err: true, text: r.error }; load(); }
   if (a.dataset.act === 'extInstall') {
     const val = ($('#extIn') && $('#extIn').value || extDraft).trim();
@@ -265,8 +283,8 @@ document.addEventListener('click', async (e) => {
   }
   if (a.dataset.act === 'extFile') { await installExt({ pickFile: true }); }
   if (a.dataset.act === 'histHour') { await A.call('hist:clear', { since: 3600e3 }); load(); }
-  if (a.dataset.act === 'clearHist') { await A.call('hist:clear', { cache: true }); load(); }
-  if (a.dataset.act === 'clearSites') { if (confirm('Clear cookies and site data in every Space? You’ll be signed out of every site.')) { await A.call('clear-site-data'); a.textContent = 'Cleared'; } }
+  if (a.dataset.act === 'clearHist') { if (await auraConfirm('Your Library and logins will stay untouched.', { title: 'Clear all history?', confirmLabel: 'Clear history', danger: true })) { await A.call('hist:clear', { cache: true }); load(); } }
+  if (a.dataset.act === 'clearSites') { if (await auraConfirm('You will be signed out of websites across every Space.', { title: 'Clear cookies & site data?', confirmLabel: 'Clear data', danger: true })) { await A.call('clear-site-data'); a.textContent = 'Cleared'; } }
   if (a.dataset.act === 'aiToggleKey') { aiShowKey = !aiShowKey; draw(); }
   if (a.dataset.act === 'aiRefreshModels') { fetchAiModels(); return; }
   if (a.dataset.act === 'aiSave') {
@@ -292,6 +310,18 @@ document.addEventListener('click', async (e) => {
     const r = await A.call('ai:test', { ai: aiDraft });
     aiBusy = false;
     aiMsg = r && r.ok ? { err: false, text: `Connected (${r.model || aiDraft.model || 'ok'}): ${r.reply || 'OK'}` } : { err: true, text: (r && r.error) || 'Connection test failed.' };
+    draw();
+  }
+  if (a.dataset.act === 'aiRetagAll') {
+    aiBusy = true; aiMsg = { err: false, text: 'Re-tagging all saved Library items…' }; draw();
+    const r = await A.call('lib:retag-all', { force: true });
+    aiBusy = false;
+    if (r && r.ok) {
+      const cnt = r.updated || 0;
+      aiMsg = { err: false, text: cnt > 0 ? `Re-tagged ${cnt} ${cnt === 1 ? 'save' : 'saves'}${r.failed ? ` (${r.failed} failed)` : ''}.` : 'All saves are already up to date.' };
+    } else {
+      aiMsg = { err: true, text: (r && r.error) || 'Re-tagging failed.' };
+    }
     draw();
   }
   if (a.dataset.act === 'fbGithub') {
