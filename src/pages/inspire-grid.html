@@ -439,9 +439,19 @@
     const href = cleanHref(url);
     if (!href) return;
     const b = auraBridge();
-    if (b) { b.call('open', { url: href, newTab: true }); return; }
+    if (b && typeof b.act === 'function') {
+      b.act('newTab', { url: href });
+      try { window.parent && window.parent.postMessage({ type: 'aura-inspo-close' }, '*'); } catch (_) {}
+      return;
+    }
+    if (b && typeof b.call === 'function') { b.call('open', { url: href, newTab: true }); return; }
     window.open(href, '_blank', 'noopener');
   }
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !ctxMenu.classList.contains('on') && !document.querySelector('.ig-modal-bg.on')) {
+      try { window.parent && window.parent.postMessage({ type: 'aura-inspo-close' }, '*'); } catch (_) {}
+    }
+  });
   function filtered() {
     const items = allVisibleItems();
     const q = query.trim().toLowerCase();

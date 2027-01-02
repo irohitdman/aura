@@ -17,6 +17,112 @@ async function applyTheme() {
 applyTheme();
 if (A && typeof A.on === 'function') A.on(w => { if (w === 'theme') applyTheme(); });
 
+// ---------- Shared subtle UI sound for all internal Aura pages (never external sites) ----------
+(function initAuraPageSound() {
+  const DEFAULT_CFG = { enabled: true, volume: 0.5, clickStyle: 'soft', hoverStyle: 'soft' };
+  let cfg = Object.assign({}, DEFAULT_CFG);
+  let ctx = null, lastHover = null, lastHoverAt = 0;
+
+  try {
+    const saved = JSON.parse(localStorage.getItem('aura_sound_cfg_v1') || 'null');
+    if (saved && typeof saved === 'object') {
+      cfg = Object.assign({}, DEFAULT_CFG, saved, {
+        enabled: saved.enabled !== false,
+        volume: Math.max(0, Math.min(1, Number.isFinite(Number(saved.volume)) ? Number(saved.volume) : 0.5))
+      });
+    } else if (localStorage.getItem('aura_sound_v3') === '0') {
+      cfg.enabled = false;
+    }
+  } catch (_) {}
+
+  async function syncFromHost() {
+    if (!A || typeof A.call !== 'function') return;
+    try {
+      const next = await A.call('sound:get');
+      if (next && typeof next === 'object') {
+        cfg = Object.assign({}, DEFAULT_CFG, cfg, next, {
+          enabled: next.enabled !== false,
+          volume: Math.max(0, Math.min(1, Number.isFinite(Number(next.volume)) ? Number(next.volume) : cfg.volume))
+        });
+      }
+    } catch (_) {}
+  }
+  syncFromHost();
+  if (A && typeof A.on === 'function') A.on(w => { if (w === 'sound') syncFromHost(); });
+  window.addEventListener('message', (e) => {
+    if (e.data && e.data.type === 'aura-sound') {
+      if (e.data.cfg && typeof e.data.cfg === 'object') {
+        cfg = Object.assign({}, DEFAULT_CFG, cfg, e.data.cfg);
+      } else if (typeof e.data.on === 'boolean') {
+        cfg.enabled = e.data.on;
+      }
+    }
+  });
+  window.addEventListener('storage', (e) => {
+    if (e.key === 'aura_sound_cfg_v1' && e.newValue) {
+      try { cfg = Object.assign({}, DEFAULT_CFG, JSON.parse(e.newValue)); } catch (_) {}
+    } else if (e.key === 'aura_sound_v3') {
+      cfg.enabled = e.newValue !== '0';
+    }
+  });
+
+  function ensureCtx() {
+    if (!ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) ctx = new AC();
+    }
+    if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+    return ctx;
+  }
+  function play(kind) {
+    if (!cfg.enabled || cfg.volume <= 0.001) return;
+    const style = kind === 'hover' ? (cfg.hoverStyle || 'soft') : (cfg.clickStyle || 'soft');
+    if (style === 'off') return;
+    const ac = ensureCtx();
+    if (!ac || ac.state !== 'running') return;
+    const t = ac.currentTime + 0.003;
+    const osc = ac.createOscillator(), lp = ac.createBiquadFilter(), g = ac.createGain();
+    if (kind === 'hover') {
+      const f = style === 'tick' ? 920 : style === 'velvet' ? 420 : style === 'glass' ? 1160 : 660;
+      osc.type = 'sine'; osc.frequency.setValueAtTime(f, t);
+      lp.type = 'lowpass'; lp.frequency.setValueAtTime(style === 'glass' ? 2200 : 1500, t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(Math.max(0.0002, 0.055 * cfg.volume), t + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.023);
+      osc.connect(lp); lp.connect(g); g.connect(ac.destination);
+      osc.start(t); osc.stop(t + 0.028);
+    } else {
+      osc.type = style === 'wood' ? 'triangle' : 'sine';
+      const fEnd = style === 'wood' ? 305 : style === 'crisp' ? 410 : style === 'air' ? 265 : 235;
+      osc.frequency.setValueAtTime(style === 'air' ? 190 : fEnd * 0.86, t);
+      osc.frequency.exponentialRampToValueAtTime(fEnd, t + 0.042);
+      lp.type = 'lowpass'; lp.frequency.setValueAtTime(style === 'crisp' ? 1500 : 950, t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(Math.max(0.0002, 0.1 * cfg.volume), t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.064);
+      osc.connect(lp); lp.connect(g); g.connect(ac.destination);
+      osc.start(t); osc.stop(t + 0.07);
+    }
+  }
+
+  const SEL = 'button, a, select, input[type="range"], input[type="checkbox"], [role="button"], [role="switch"], [role="tab"], .card, .chip, .sw, .col-pill, .tag-chip, .dcard, .dtab, .nt-sug-item, .ig-pill, .ig-rrow button, .fmt-btn, .mrow, nav a, summary';
+  document.addEventListener('pointerdown', (e) => {
+    ensureCtx();
+    const el = e.target.closest && e.target.closest(SEL);
+    if (!el || el.disabled || el.hasAttribute('data-sound-click') || el.hasAttribute('data-sound-hover') || el.id === 'wallCanvas') return;
+    play('click');
+  }, { capture: true, passive: true });
+  document.addEventListener('pointerover', (e) => {
+    const el = e.target.closest && e.target.closest(SEL);
+    if (!el || el.disabled || el.id === 'wallCanvas') { lastHover = null; return; }
+    const now = performance.now();
+    if (el === lastHover || now - lastHoverAt < 58) return;
+    lastHover = el;
+    lastHoverAt = now;
+    play('hover');
+  }, { passive: true });
+})();
+
 const PATHS = {
   search: 'M11 4.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM20 20l-4.2-4.2',
   x: 'M6.5 6.5l11 11M17.5 6.5l-11 11',

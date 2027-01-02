@@ -228,6 +228,59 @@
 
     window.setToast = renderToast;
     if (window.auraToast) window.auraToast.onToast(renderToast);
+
+    // Subtle UI sounds for floating save toast & collection drawer
+    (() => {
+      let ac = null, lastEl = null, lastAt = 0;
+      const getCfg = () => {
+        try {
+          const s = JSON.parse(localStorage.getItem('aura_sound_cfg_v1') || 'null');
+          if (s && typeof s === 'object') return Object.assign({ enabled: true, volume: 0.5, clickStyle: 'soft', hoverStyle: 'soft' }, s);
+        } catch (_) {}
+        return { enabled: true, volume: 0.5, clickStyle: 'soft', hoverStyle: 'soft' };
+      };
+      const play = (kind) => {
+        const c = getCfg();
+        if (c.enabled === false || c.volume <= 0.001) return;
+        const style = kind === 'hover' ? (c.hoverStyle || 'soft') : (c.clickStyle || 'soft');
+        if (style === 'off') return;
+        try {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return;
+          if (!ac) ac = new AC();
+          if (ac.state === 'suspended') ac.resume().catch(() => {});
+          if (ac.state !== 'running') return;
+          const t = ac.currentTime + 0.003;
+          const osc = ac.createOscillator(), lp = ac.createBiquadFilter(), g = ac.createGain();
+          if (kind === 'hover') {
+            osc.type = 'sine'; osc.frequency.setValueAtTime(style === 'tick' ? 920 : style === 'velvet' ? 420 : style === 'glass' ? 1160 : 660, t);
+            lp.type = 'lowpass'; lp.frequency.setValueAtTime(1500, t);
+            g.gain.setValueAtTime(0.0001, t);
+            g.gain.linearRampToValueAtTime(Math.max(0.0002, 0.055 * c.volume), t + 0.004);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + 0.023);
+            osc.connect(lp); lp.connect(g); g.connect(ac.destination); osc.start(t); osc.stop(t + 0.028);
+          } else {
+            osc.type = style === 'wood' ? 'triangle' : 'sine';
+            const fEnd = style === 'wood' ? 305 : style === 'crisp' ? 410 : style === 'air' ? 265 : 235;
+            osc.frequency.setValueAtTime(style === 'air' ? 190 : fEnd * 0.86, t);
+            osc.frequency.exponentialRampToValueAtTime(fEnd, t + 0.042);
+            lp.type = 'lowpass'; lp.frequency.setValueAtTime(950, t);
+            g.gain.setValueAtTime(0.0001, t);
+            g.gain.linearRampToValueAtTime(Math.max(0.0002, 0.1 * c.volume), t + 0.006);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + 0.064);
+            osc.connect(lp); lp.connect(g); g.connect(ac.destination); osc.start(t); osc.stop(t + 0.07);
+          }
+        } catch (_) {}
+      };
+      document.addEventListener('pointerdown', (e) => { if (e.target.closest('button, .d-row')) play('click'); }, { capture: true, passive: true });
+      document.addEventListener('pointerover', (e) => {
+        const el = e.target.closest('button, .d-row');
+        if (!el) { lastEl = null; return; }
+        const now = performance.now();
+        if (el === lastEl || now - lastAt < 58) return;
+        lastEl = el; lastAt = now; play('hover');
+      }, { passive: true });
+    })();
   </script>
 </body>
 </html>

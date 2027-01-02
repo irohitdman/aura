@@ -842,10 +842,23 @@ const INSPO_SITES = [
 function renderInspoMenu() {
   const src = (location.protocol === 'http:' || location.protocol === 'https:')
     ? '/pages/inspire-grid.html'
-    : 'aura://daily/inspire-grid.html';
-  $('#inspoMenu').innerHTML = `<div class="inspo-modal" style="width:min(960px,92vw);height:min(580px,82vh);padding:10px 22px 12px;overflow:hidden;border-radius:16px;background:var(--body);border:1px solid var(--line);box-sizing:border-box;">
-    <iframe src="${src}" title="Curated references" style="width:100%;height:100%;border:none;display:block;background:transparent;"></iframe>
+    : '../pages/inspire-grid.html';
+  const box = $('#inspoMenu');
+  box.innerHTML = `<div class="inspo-modal" style="display:flex;flex-direction:column;align-items:stretch;width:100%;height:100%;overflow:hidden;border-radius:16px;background:var(--body);box-sizing:border-box;">
+    <div style="flex:none;width:100%;height:38px;padding:0 12px 0 20px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);box-sizing:border-box;">
+      <span style="font:600 12.5px var(--ui);color:var(--ink);">Inspiration Zone <em style="font:400 11px var(--mono);font-style:normal;color:var(--mute);margin-left:6px;">⌘⇧I</em></span>
+      <button type="button" data-act="closeInspo" aria-label="Close Inspiration Zone" title="Close (Esc)" style="width:26px;height:26px;border-radius:8px;border:0;background:transparent;color:var(--mute);display:grid;place-items:center;cursor:pointer;">${icon('x', 14)}</button>
+    </div>
+    <div style="flex:1;min-height:0;width:100%;padding:0 20px 8px;box-sizing:border-box;">
+      <iframe id="inspoFrame" src="${src}" title="Curated references" style="width:100%;height:100%;border:none;display:block;background:transparent;"></iframe>
+    </div>
   </div>`;
+  const f = box.querySelector('#inspoFrame');
+  if (f) {
+    f.addEventListener('load', () => {
+      try { f.contentWindow && f.contentWindow.postMessage({ type: 'aura-sound', on: soundEnabled(), cfg: _soundCfg }, '*'); } catch (_) {}
+    });
+  }
 }
 async function renderExtMenu() {
   const el = $('#extMenu');
@@ -1996,21 +2009,25 @@ function setSoundEnabled(next) {
 document.addEventListener('pointerdown', (e) => {
   if (!soundEnabled()) return;
   _warmAudioBuffers();
-  const barEl = e.target.closest('#bar [data-act], #bar #well');
+  const barEl = e.target.closest('#bar [data-act], #bar #well, #bar button');
   if (barEl && barEl.dataset.act !== 'soundToggle') { playUiClick('bar'); return; }
-  const sideEl = e.target.closest('#side .row, #side .pin, #side .spbtn, #side .fhd, #side .sitem, #side .sadd, #side .newtab, #side .foot button, #sideUtil button, #rail .spbtn, #strip .tkey, #strip .spi, #strip .sbk, #strip .fic');
+  const sideEl = e.target.closest('#side .row, #side .pin, #side .spbtn, #side .fhd, #side .sitem, #side .sadd, #side .newtab, #side .foot button, #sideUtil button, #sideTools button, #rail .spbtn, #strip .tkey, #strip .spi, #strip .sbk, #strip .fic, #rightAdd');
   if (sideEl && sideEl.dataset.act !== 'soundToggle') { playUiClick('side'); return; }
-  const sysEl = e.target.closest('.pop button, .pop .mrow, .pop .crow, .pop .sopt, #panel button, #cmd button, #cmd .crow');
+  const sysEl = e.target.closest('.pop button, .pop a, .pop label, .pop input[type="checkbox"], .pop input[type="radio"], .pop select, .pop .mrow, .pop .crow, .pop .sopt, .pop .opt, .pop [role="button"], .pop [role="switch"], #panel button, #panel a, #panel .sw, #panel .face, #panel .tab, #panel [role="button"], #cmd button, #cmd .crow, #flash button, .toast button');
   if (sysEl) playUiClick('pop');
 }, { capture: true, passive: true });
 document.addEventListener('pointerover', (e) => {
-  const barEl = e.target.closest('#bar .key, #bar .barbtn, #bar .pal, #bar .libbtn, #bar .ext-addr-btn, #bar #well');
+  const barEl = e.target.closest('#bar .key, #bar .barbtn, #bar .pal, #bar .libbtn, #bar .ext-addr-btn, #bar #well, #bar button');
   if (barEl && !barEl.classList.contains('dim')) { playUiHover(barEl, 'bar'); return; }
-  const sideEl = e.target.closest('#side .row, #side .pin, #side .spbtn, #side .fhd, #side .sitem, #side .sadd, #side .newtab, #side .foot button, #sideUtil button, #rail .spbtn, #strip .tkey, #strip .spi, #strip .sbk, #strip .fic');
+  const sideEl = e.target.closest('#side .row, #side .pin, #side .spbtn, #side .fhd, #side .sitem, #side .sadd, #side .newtab, #side .foot button, #sideUtil button, #sideTools button, #rail .spbtn, #strip .tkey, #strip .spi, #strip .sbk, #strip .fic, #rightAdd');
   if (sideEl) { playUiHover(sideEl, 'side'); return; }
-  const popEl = e.target.closest('.pop .mrow, .pop .sopt, .pop .crow, #panel button');
+  const popEl = e.target.closest('.pop button, .pop a, .pop label, .pop .mrow, .pop .sopt, .pop .crow, .pop .opt, .pop [role="button"], .pop [role="switch"], #panel button, #panel a, #panel .sw, #panel .face, #panel .tab, #panel [role="button"], #cmd button, #cmd .crow, #flash button, .toast button');
   if (popEl) { playUiHover(popEl, 'bar'); return; }
   _lastHoverEl = null;
 }, { passive: true });
+
+window.addEventListener('message', (e) => {
+  if (e.data && e.data.type === 'aura-inspo-close' && pop === 'inspoMenu') closePop();
+});
 
 window.aura.onState(render);
