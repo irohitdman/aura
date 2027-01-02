@@ -74,7 +74,11 @@ function fav(it, cls = '') {
   if (h) return `<span class="fav ${cls}"><img src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(h)}&sz=64" width="18" height="18" alt=""></span>`;
   return `<span class="fav ${cls}">${icon('globe', 15)}</span>`;
 }
-function titleOf(it) { const k = internalOf(it.url); return k && INTERNAL[k] ? INTERNAL[k][1] : (it.title || it.url); }
+function titleOf(it) {
+  const k = internalOf(it.url);
+  if (k === 'note') return (it.title && it.title !== 'Note' && it.title !== 'Untitled note') ? it.title : 'Note';
+  return k && INTERNAL[k] ? INTERNAL[k][1] : (it.title || it.url);
+}
 function allItems() { if (!S) return []; const out = [...S.pins]; S.folders.forEach(f => out.push(...f.items)); out.push(...S.today); return out; }
 function keyFor(id) { const i = allItems().findIndex(x => x.id === id); return i >= 0 && i < 8 ? (isMac ? '⌘' : 'Ctrl+') + (i + 1) : ''; }
 function status(it) {
@@ -180,7 +184,7 @@ function renderSide() {
       </button>
       <button class="barbtn ${S.split ? 'on' : ''}" data-act="splitToggle" title="${S.split ? 'Close Split View' : 'Split View'}">${icon('split', 17)}</button>`);
     put($('#sideUtil'), 'sideUtil', `<button class="libbtn ${internalOf(p.url) === 'library' ? 'on' : ''}" data-act="library" title="Library  ${isMac ? '⌘⇧O' : ''}">${icon('library', 15)}<span>Library</span></button>
-      <button class="key ${soundEnabled() ? 'on' : 'dim'}" data-act="soundToggle" title="${soundEnabled() ? 'Mute UI sounds' : 'Enable UI sounds'}" aria-label="${soundEnabled() ? 'Sound: On' : 'Sound: Off'}" aria-pressed="${soundEnabled()}">${icon(soundEnabled() ? 'volume' : 'volumeOff', 16)}</button>
+      <button class="key ${soundEnabled() ? 'on' : 'muted'}" data-act="soundToggle" title="${soundEnabled() ? 'Mute UI sounds' : 'Enable UI sounds'}" aria-label="${soundEnabled() ? 'Sound: On' : 'Sound: Off'}" aria-pressed="${soundEnabled()}">${icon(soundEnabled() ? 'volume' : 'volumeOff', 16)}</button>
       <button class="key ${internalOf(p.url) === 'downloads' ? 'on' : ''}" data-act="downloads" title="Downloads  ${isMac ? '⌥⌘L' : ''}" aria-label="Downloads">${icon('download', 16)}${S.rt.downloads ? '<span class="badge"></span>' : ''}</button>
       <button class="key ${internalOf(p.url) === 'settings' ? 'on' : ''}" data-act="settings" title="Settings  ${isMac ? '⌘,' : ''}" aria-label="Settings">${icon('gear', 16)}</button>
       <button class="key ${pop === 'moreMenu' ? 'on' : ''}" data-act="moreMenu" title="Appearance & More" aria-label="Appearance & More">${icon('more', 18)}</button>`);
@@ -217,7 +221,7 @@ function renderStrip() {
     h += `<span class="sep"></span>`;
     h += `<button class="tkey ${S.ui.panel ? 'on' : ''}" data-act="panel" title="Inspect & Aura AI  ${isMac ? '⌘I' : ''}" aria-label="Inspect">${icon('area', 17)}</button>`;
     h += `<button class="tkey ${S.split ? 'on' : ''}" data-act="splitToggle" title="${S.split ? 'Close Split View' : 'Split View'}" aria-label="${S.split ? 'Close Split View' : 'Split View'}">${icon('split', 17)}</button>`;
-    h += `<button class="tkey ${soundEnabled() ? 'on' : 'dim'}" data-act="soundToggle" title="${soundEnabled() ? 'Mute UI sounds' : 'Enable UI sounds'}" aria-label="${soundEnabled() ? 'Sound: On' : 'Sound: Off'}" aria-pressed="${soundEnabled()}">${icon(soundEnabled() ? 'volume' : 'volumeOff', 17)}</button>`;
+    h += `<button class="tkey ${soundEnabled() ? 'on' : 'muted'}" data-act="soundToggle" title="${soundEnabled() ? 'Mute UI sounds' : 'Enable UI sounds'}" aria-label="${soundEnabled() ? 'Sound: On' : 'Sound: Off'}" aria-pressed="${soundEnabled()}">${icon(soundEnabled() ? 'volume' : 'volumeOff', 17)}</button>`;
     h += `<button class="tkey ${internalOf(curUrl) === 'library' ? 'on' : ''}" data-act="library" title="Library  ${isMac ? '⌘⇧O' : ''}" aria-label="Library">${icon('library', 17)}</button>`;
     h += `<button class="tkey ${internalOf(curUrl) === 'downloads' ? 'on' : ''}" data-act="downloads" title="Downloads  ${isMac ? '⌥⌘L' : ''}" aria-label="Downloads">${icon('download', 17)}${S.rt.downloads ? '<span class="badge"></span>' : ''}</button>`;
     h += `<button class="tkey ${pop === 'moreMenu' ? 'on' : ''}" data-act="moreMenu" title="Appearance & More" aria-label="Appearance & More">${icon('more', 17)}</button>`;
@@ -310,7 +314,7 @@ function renderBar() {
       <div class="bar-group" aria-label="Browser destinations">
         <button class="libbtn ${internalOf(p.url) === 'library' ? 'on' : ''}" data-act="library" data-tip="Open Library" data-kbd="${isMac ? '⌘⇧O' : ''}" title="Library  ${isMac ? '⌘⇧O' : ''}">${icon('library', 16)}<span>Library</span></button>
         <div class="dock quiet" aria-label="Browser pages">
-          <button class="key ${soundEnabled() ? 'on' : 'dim'}" data-act="soundToggle" data-tip="${soundEnabled() ? 'Sound: On' : 'Sound: Off'}" title="${soundEnabled() ? 'Mute UI sounds' : 'Enable UI sounds'}" aria-label="${soundEnabled() ? 'Sound: On' : 'Sound: Off'}" aria-pressed="${soundEnabled()}">${icon(soundEnabled() ? 'volume' : 'volumeOff', 17)}</button>
+          <button class="key ${soundEnabled() ? 'on' : 'muted'}" data-act="soundToggle" data-tip="${soundEnabled() ? 'Sound: On' : 'Sound: Off'}" title="${soundEnabled() ? 'Mute UI sounds' : 'Enable UI sounds'}" aria-label="${soundEnabled() ? 'Sound: On' : 'Sound: Off'}" aria-pressed="${soundEnabled()}">${icon(soundEnabled() ? 'volume' : 'volumeOff', 17)}</button>
           <button class="key ${internalOf(p.url) === 'downloads' ? 'on' : ''}" data-act="downloads" data-tip="Downloads" data-kbd="${isMac ? '⌥⌘L' : ''}" title="Downloads  ${isMac ? '⌥⌘L' : ''}" aria-label="Downloads">${icon('download', 18)}${S.rt.downloads ? '<span class="badge"></span>' : ''}</button>
           <button class="key ${internalOf(p.url) === 'settings' ? 'on' : ''}" data-act="settings" data-tip="Extensions & Settings" data-kbd="${isMac ? '⌘,' : ''}" title="Extensions & Settings  ${isMac ? '⌘,' : ''}" aria-label="Extensions & Settings">${icon('gear', 18)}</button>
           <button class="key ${pop === 'moreMenu' ? 'on' : ''}" data-act="moreMenu" data-tip="Appearance & More" title="Appearance & More" aria-label="Appearance & More">${icon('more', 18)}</button>
@@ -636,6 +640,7 @@ function render(s) {
     if (div) div.classList.remove('drag');
   }
   applyTheme(S.theme);
+  if (S && S.settings && S.settings.sound) applySoundCfg(S.settings.sound, false);
   renderSide();
   if (S.ui.sidebar === 'icons') renderStrip();
   renderBar();
@@ -1717,11 +1722,25 @@ if (sideListEl && stripPopEl && stripSubEl) {
   });
 }
 
-// ---------- Tactile PCM UI sound (sidebar, toolbar & system menus) ----------
-// Uses generated 16-bit PCM WAV data URIs played via AudioBuffer (with <audio> fallback)
-// so clicks and ticks stay crisp, audible, and reliable across Electron, Chrome, and Safari.
+// ---------- Subtle customizable UI sound (sidebar, toolbar & system menus) ----------
+// Synthesizes warm, low-sharpness 16-bit PCM WAV presets (soft default at 50% volume)
+// synced over main-process IPC so toolbar, sidebar, Settings, and Daily always agree.
+const SOUND_CFG_KEY = 'aura_sound_cfg_v1';
+const DEFAULT_SOUND_CFG = { enabled: true, volume: 0.5, clickStyle: 'soft', hoverStyle: 'soft' };
 let _soundCtx = null;
-let _soundOn = (() => { try { return localStorage.getItem('aura_sound_v3') !== '0'; } catch (_) { return true; } })();
+let _soundCfg = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SOUND_CFG_KEY) || 'null');
+    if (saved && typeof saved === 'object') {
+      return Object.assign({}, DEFAULT_SOUND_CFG, saved, {
+        enabled: saved.enabled !== false,
+        volume: Math.max(0, Math.min(1, Number.isFinite(Number(saved.volume)) ? Number(saved.volume) : 0.5))
+      });
+    }
+    if (localStorage.getItem('aura_sound_v3') === '0') return Object.assign({}, DEFAULT_SOUND_CFG, { enabled: false });
+  } catch (_) {}
+  return Object.assign({}, DEFAULT_SOUND_CFG);
+})();
 let _lastHoverEl = null;
 let _lastTickAt = 0;
 
@@ -1746,70 +1765,147 @@ function _makeWavDataUri(samples, sampleRate) {
   return 'data:audio/wav;base64,' + btoa(bin);
 }
 
-function _synthClickWav(baseFreq, snapAmp, durMs) {
-  // Curava-inspired resonant pentatonic tap: warm triangle sweep + crisp filtered transient
+// Warm low-sharpness Click presets (soft default — zero piercing transients)
+function _synthClickStyle(style) {
   const sr = 44100;
-  const len = Math.floor(sr * durMs / 1000);
+  if (style === 'wood') {
+    const len = Math.floor(sr * 0.062);
+    const out = new Float32Array(len);
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+      const env = Math.min(1, t / 0.003) * Math.exp(-t / 0.018);
+      const s = Math.sin(2 * Math.PI * 305 * t) * 0.55 + Math.sin(2 * Math.PI * 610 * t) * 0.14 * Math.exp(-t / 0.009);
+      lp += (s * env - lp) * 0.34;
+      out[i] = lp * 0.65;
+    }
+    return _makeWavDataUri(out, sr);
+  }
+  if (style === 'crisp') {
+    const len = Math.floor(sr * 0.04);
+    const out = new Float32Array(len);
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+      const env = Math.min(1, t / 0.0018) * Math.exp(-t / 0.011);
+      const s = Math.sin(2 * Math.PI * 410 * t) * 0.45 + (Math.random() * 2 - 1) * Math.exp(-t * 620) * 0.16;
+      lp += (s * env - lp) * 0.42;
+      out[i] = lp * 0.62;
+    }
+    return _makeWavDataUri(out, sr);
+  }
+  if (style === 'air') {
+    const len = Math.floor(sr * 0.072);
+    const out = new Float32Array(len);
+    let lp = 0, phase = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+      const f = 190 + 75 * (1 - Math.exp(-t / 0.032));
+      phase += (2 * Math.PI * f) / sr;
+      const env = Math.min(1, t / 0.012) * Math.exp(-t / 0.026);
+      lp += (Math.sin(phase) * env * 0.48 - lp) * 0.25;
+      out[i] = lp * 0.65;
+    }
+    return _makeWavDataUri(out, sr);
+  }
+  // 'soft' (default): velvety muted felt-pad tap
+  const len = Math.floor(sr * 0.056);
   const out = new Float32Array(len);
-  let phase = 0, lp = 0;
-  const fStart = baseFreq * Math.pow(2, -5 / 12);
+  let lp = 0, phase = 0;
   for (let i = 0; i < len; i++) {
     const t = i / sr;
-    const f = fStart + (baseFreq - fStart) * (1 - Math.exp(-t / 0.025));
+    const f = 235 - 48 * (1 - Math.exp(-t / 0.022));
     phase += (2 * Math.PI * f) / sr;
-    const tri = 2 / Math.PI * Math.asin(Math.sin(phase));
-    const bodyEnv = Math.min(1, t / 0.004) * Math.exp(-t / 0.042);
-    const snap = Math.sin(2 * Math.PI * 2200 * t) * Math.exp(-t * 480) * snapAmp * 0.45
-               + (Math.random() * 2 - 1) * Math.exp(-t * 520) * snapAmp * 0.55;
-    lp += ((tri * bodyEnv * 0.58 + snap) - lp) * 0.62;
-    out[i] = Math.max(-1, Math.min(1, lp * 1.15));
+    const env = Math.min(1, t / 0.006) * Math.exp(-t / 0.019);
+    lp += (Math.sin(phase) * env * 0.46 - lp) * 0.24;
+    out[i] = lp * 0.6;
   }
   return _makeWavDataUri(out, sr);
 }
 
-function _synthTickWav(freq, amp) {
-  // Exact Curava "tick": 1ms attack sine + 4ms crisp high-frequency transient, 20ms decay
+// Whisper-quiet Hover presets (rounded attacks, muted highs)
+function _synthHoverStyle(style) {
   const sr = 44100;
-  const len = Math.floor(sr * 0.028);
+  if (style === 'tick') {
+    const len = Math.floor(sr * 0.022);
+    const out = new Float32Array(len);
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+      const env = Math.min(1, t / 0.0025) * Math.exp(-t / 0.0055);
+      lp += (Math.sin(2 * Math.PI * 920 * t) * env * 0.28 - lp) * 0.36;
+      out[i] = lp * 0.6;
+    }
+    return _makeWavDataUri(out, sr);
+  }
+  if (style === 'velvet') {
+    const len = Math.floor(sr * 0.028);
+    const out = new Float32Array(len);
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+      const env = Math.min(1, t / 0.006) * Math.exp(-t / 0.009);
+      lp += (Math.sin(2 * Math.PI * 420 * t) * env * 0.26 - lp) * 0.2;
+      out[i] = lp * 0.58;
+    }
+    return _makeWavDataUri(out, sr);
+  }
+  if (style === 'glass') {
+    const len = Math.floor(sr * 0.032);
+    const out = new Float32Array(len);
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+      const env = Math.min(1, t / 0.003) * Math.exp(-t / 0.009);
+      lp += (Math.sin(2 * Math.PI * 1160 * t) * env * 0.2 - lp) * 0.3;
+      out[i] = lp * 0.55;
+    }
+    return _makeWavDataUri(out, sr);
+  }
+  // 'soft' (default): ultra-gentle warm blip
+  const len = Math.floor(sr * 0.024);
   const out = new Float32Array(len);
-  let bp = 0, prev = 0;
+  let lp = 0;
   for (let i = 0; i < len; i++) {
     const t = i / sr;
-    const toneEnv = Math.min(1, t / 0.001) * Math.exp(-t / 0.0075);
-    const tone = Math.sin(2 * Math.PI * freq * t) * toneEnv * amp;
-    const noise = (Math.random() * 2 - 1) * Math.exp(-t / 0.0018);
-    bp = bp * 0.42 + (noise - prev) * 0.58;
-    prev = noise;
-    out[i] = Math.max(-1, Math.min(1, (tone + bp * 0.24) * 1.2));
+    const env = Math.min(1, t / 0.004) * Math.exp(-t / 0.0075);
+    lp += (Math.sin(2 * Math.PI * 660 * t) * env * 0.22 - lp) * 0.26;
+    out[i] = lp * 0.56;
   }
   return _makeWavDataUri(out, sr);
 }
 
 function _synthChimeWav() {
   const sr = 44100;
-  const len = Math.floor(sr * 0.12);
+  const len = Math.floor(sr * 0.11);
   const out = new Float32Array(len);
+  let lp = 0;
   for (let i = 0; i < len; i++) {
     const t = i / sr;
-    const f = t < 0.045 ? 587.33 : 880;
-    const env = Math.exp(-(t < 0.045 ? t : t - 0.045) * 32) * Math.min(1, i / 30);
-    out[i] = Math.sin(2 * Math.PI * f * t) * env * 0.32;
+    const f = t < 0.045 ? 440 : 587.33;
+    const dt = t < 0.045 ? t : t - 0.045;
+    const env = Math.exp(-dt * 34) * Math.min(1, dt / 0.005);
+    lp += (Math.sin(2 * Math.PI * f * t) * env * 0.2 - lp) * 0.28;
+    out[i] = lp * 0.7;
   }
   return _makeWavDataUri(out, sr);
 }
 
 const _SFX_URIS = {
-  bar: _synthClickWav(362, 0.34, 85),
-  pop: _synthClickWav(322, 0.28, 75),
-  side: _synthClickWav(288, 0.32, 85),
-  tickBar: _synthTickWav(1289, 0.34),
-  tickSide: _synthTickWav(1084, 0.3),
+  click_soft: _synthClickStyle('soft'),
+  click_wood: _synthClickStyle('wood'),
+  click_crisp: _synthClickStyle('crisp'),
+  click_air: _synthClickStyle('air'),
+  hover_soft: _synthHoverStyle('soft'),
+  hover_tick: _synthHoverStyle('tick'),
+  hover_velvet: _synthHoverStyle('velvet'),
+  hover_glass: _synthHoverStyle('glass'),
   chime: _synthChimeWav()
 };
 const _SFX_POOLS = {};
 const _SFX_BUFFERS = {};
 
-function soundEnabled() { return _soundOn; }
+function soundEnabled() { return _soundCfg.enabled !== false && _soundCfg.volume > 0.001; }
 function _getAudioCtx() {
   if (!_soundCtx) {
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -1818,26 +1914,27 @@ function _getAudioCtx() {
   if (_soundCtx && _soundCtx.state === 'suspended') _soundCtx.resume().catch(() => {});
   return _soundCtx;
 }
-function _playWav(key, volume = 0.85) {
+function _playWav(key, gain = 0.5) {
   if (!_SFX_URIS[key]) return;
+  const vol = Math.max(0, Math.min(1, gain * _soundCfg.volume));
+  if (vol <= 0.001) return;
   try {
     const ctx = _getAudioCtx();
     if (ctx && ctx.state === 'running' && _SFX_BUFFERS[key]) {
       const src = ctx.createBufferSource();
       src.buffer = _SFX_BUFFERS[key];
       const g = ctx.createGain();
-      g.gain.value = volume;
+      g.gain.value = vol;
       src.connect(g); g.connect(ctx.destination);
       src.start();
       return;
     }
   } catch (_) {}
   try {
-    // Direct HTMLAudio pool fallback (works immediately without waiting on async resume)
     let pool = _SFX_POOLS[key];
     if (!pool) pool = _SFX_POOLS[key] = [new Audio(_SFX_URIS[key]), new Audio(_SFX_URIS[key])];
     const a = pool.find(el => el.paused || el.ended) || pool[0];
-    a.volume = Math.min(1, Math.max(0, volume));
+    a.volume = vol;
     a.currentTime = 0;
     const p = a.play();
     if (p && p.catch) p.catch(() => {});
@@ -1859,38 +1956,50 @@ function _warmAudioBuffers() {
 }
 
 function playUiHover(el, zone) {
-  if (!_soundOn) return;
+  if (!soundEnabled() || _soundCfg.hoverStyle === 'off') return;
   const now = performance.now();
-  if (el === _lastHoverEl || now - _lastTickAt < 48) return;
+  if (el === _lastHoverEl || now - _lastTickAt < 56) return;
   _lastHoverEl = el;
   _lastTickAt = now;
-  _playWav(zone === 'bar' ? 'tickBar' : 'tickSide', 0.72);
+  const style = _SFX_URIS['hover_' + _soundCfg.hoverStyle] ? _soundCfg.hoverStyle : 'soft';
+  _playWav('hover_' + style, zone === 'bar' ? 0.62 : 0.54);
 }
 function playUiClick(zone) {
-  if (!_soundOn) return;
-  _playWav(zone === 'bar' ? 'bar' : zone === 'pop' ? 'pop' : 'side', 0.85);
+  if (!soundEnabled() || _soundCfg.clickStyle === 'off') return;
+  const style = _SFX_URIS['click_' + _soundCfg.clickStyle] ? _soundCfg.clickStyle : 'soft';
+  _playWav('click_' + style, zone === 'bar' ? 0.72 : zone === 'pop' ? 0.62 : 0.68);
 }
-function setSoundEnabled(next) {
-  _soundOn = !!next;
-  try { localStorage.setItem('aura_sound_v3', _soundOn ? '1' : '0'); } catch (_) {}
+function applySoundCfg(nextCfg, persist = false) {
+  _soundCfg = Object.assign({}, DEFAULT_SOUND_CFG, _soundCfg, nextCfg || {}, {
+    enabled: (nextCfg && nextCfg.enabled !== undefined) ? nextCfg.enabled !== false : _soundCfg.enabled !== false,
+    volume: Math.max(0, Math.min(1, Number.isFinite(Number(nextCfg && nextCfg.volume)) ? Number(nextCfg.volume) : _soundCfg.volume))
+  });
+  try {
+    localStorage.setItem(SOUND_CFG_KEY, JSON.stringify(_soundCfg));
+    localStorage.setItem('aura_sound_v3', _soundCfg.enabled ? '1' : '0');
+  } catch (_) {}
   try {
     document.querySelectorAll('iframe').forEach(f => {
-      try { f.contentWindow && f.contentWindow.postMessage({ type: 'aura-sound', on: _soundOn }, '*'); } catch (_) {}
+      try { f.contentWindow && f.contentWindow.postMessage({ type: 'aura-sound', on: soundEnabled(), cfg: _soundCfg }, '*'); } catch (_) {}
     });
   } catch (_) {}
-  if (_soundOn) {
+  if (persist) { try { act('soundSet', { sound: _soundCfg }); } catch (_) {} }
+}
+function setSoundEnabled(next) {
+  applySoundCfg({ enabled: !!next }, true);
+  if (soundEnabled()) {
     _warmAudioBuffers();
-    _playWav('chime', 0.65);
+    _playWav('chime', 0.5);
   }
 }
 
 document.addEventListener('pointerdown', (e) => {
-  if (!_soundOn) return;
+  if (!soundEnabled()) return;
   _warmAudioBuffers();
   const barEl = e.target.closest('#bar [data-act], #bar #well');
   if (barEl && barEl.dataset.act !== 'soundToggle') { playUiClick('bar'); return; }
   const sideEl = e.target.closest('#side .row, #side .pin, #side .spbtn, #side .fhd, #side .sitem, #side .sadd, #side .newtab, #side .foot button, #sideUtil button, #rail .spbtn, #strip .tkey, #strip .spi, #strip .sbk, #strip .fic');
-  if (sideEl) { playUiClick('side'); return; }
+  if (sideEl && sideEl.dataset.act !== 'soundToggle') { playUiClick('side'); return; }
   const sysEl = e.target.closest('.pop button, .pop .mrow, .pop .crow, .pop .sopt, #panel button, #cmd button, #cmd .crow');
   if (sysEl) playUiClick('pop');
 }, { capture: true, passive: true });

@@ -10,9 +10,9 @@ html, body { height: 100%; overflow: hidden; background: var(--body); }
 .note-bar {
   height: 52px;
   padding: 0 18px;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
   background: var(--body);
   border-bottom: 1px solid var(--line);
@@ -23,8 +23,11 @@ html, body { height: 100%; overflow: hidden; background: var(--body); }
   align-items: center;
   gap: 7px;
   min-width: 0;
+  max-width: 100%;
+  justify-self: start;
   font-size: 12.5px;
   color: var(--mute);
+  overflow: hidden;
 }
 .note-crumb b {
   color: var(--ink);
@@ -32,7 +35,7 @@ html, body { height: 100%; overflow: hidden; background: var(--body); }
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 180px;
+  min-width: 0;
 }
 .fmt-pill {
   display: inline-flex;
@@ -42,7 +45,7 @@ html, body { height: 100%; overflow: hidden; background: var(--body); }
   border-radius: 999px;
   background: var(--plate);
   border: 1px solid var(--line);
-  flex: 0 1 auto;
+  justify-self: center;
   min-width: 0;
   max-width: 100%;
   overflow-x: auto;
@@ -80,6 +83,7 @@ html, body { height: 100%; overflow: hidden; background: var(--body); }
 .fmt-btn.q { font-family: Georgia, serif; font-size: 16px; line-height: 1; padding-top: 4px; }
 .fmt-btn.code { font-family: var(--mono, ui-monospace, monospace); font-size: 10.5px; letter-spacing: -0.04em; }
 .note-save {
+  justify-self: end;
   height: 26px;
   padding: 0 10px;
   border-radius: 999px;

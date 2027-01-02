@@ -417,6 +417,14 @@ async function loadDaily() {
   await Promise.all([syncSaved(), syncLastInspected()]);
   render();
 }
+async function syncSoundToFrame() {
+  const f = document.querySelector('iframe[src*="inspire-grid"]');
+  if (!f || !f.contentWindow) return;
+  try {
+    const cfg = await A.call('sound:get');
+    if (cfg) f.contentWindow.postMessage({ type: 'aura-sound', on: cfg.enabled !== false, cfg }, '*');
+  } catch (_) {}
+}
 A.on(w => {
   if (w === 'theme') setTimeout(render, 50);
   if (w === 'daily') loadDaily();
@@ -424,8 +432,10 @@ A.on(w => {
     const f = document.querySelector('iframe[src*="inspire-grid"]');
     if (f && f.contentWindow) f.contentWindow.postMessage({ type: 'aura-inspire-sync' }, '*');
   }
+  if (w === 'sound') syncSoundToFrame();
   if (w === 'library') Promise.all([syncSaved(), syncLastInspected()]).then(render);
 });
 loadDaily();
 render();
+setTimeout(syncSoundToFrame, 250);
 window.addEventListener('focus', () => { const q = $('#q'); if (q && !q.value) q.focus(); });

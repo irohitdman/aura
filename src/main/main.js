@@ -473,6 +473,13 @@ function wireIpc() {
         return;
       }
       case 'ui': Object.assign(B.d.ui, a); B.state.save(); B.layout(); if (a.sidebar !== undefined || a.toolbar !== undefined) B.syncEdgeWatch(); if (a.theme || a.textSize) { B.push(true); B.broadcastInternal('theme'); } if ((a.panel || a.panelMode) && B.d.ui.panel && B.d.ui.panelMode !== 'aura' && B.currentTab()) { B.readLook(B.currentTab()).catch(() => {}); B.pickElement(B.d.ui.panelMode || 'look').catch(() => {}); } else if (a.panel === false || a.panelMode === 'aura') { B.cancelPick(); } return;
+      case 'soundSet': {
+        B.d.settings.sound = Object.assign({ enabled: true, volume: 0.5, clickStyle: 'soft', hoverStyle: 'soft' }, B.d.settings.sound || {}, a.sound || {});
+        B.state.save();
+        B.push(true);
+        B.broadcastInternal('sound');
+        return B.d.settings.sound;
+      }
       case 'splitToggle': return B.toggleSplit();
       case 'splitOpen': return B.openInSplit(a.id);
       case 'moveToSpace': return B.moveToSpace(a.id, a.spaceId);
@@ -698,7 +705,14 @@ function wireIpc() {
         const t = B.tabs && [...B.tabs.values()].find(x => x.view.webContents === e.sender);
         return B.theme(t ? t.space : B.d.active);
       }
-      case 'open': return a.newTab ? B.newTab({ url: toUrl(a.url, B.d.settings.search) }) : (() => { const t = [...B.tabs.values()].find(x => x.view.webContents === e.sender); if (t) { const l = B.locate(t.id); if (l) l.item.url = a.url; e.sender.loadURL(toUrl(a.url, B.d.settings.search)); } })();
+      case 'open': {
+        const dest = toUrl(a.url, B.d.settings.search);
+        if (a.newTab && /^aura:\/\/note\/\?id=/i.test(dest)) {
+          const existing = B.orderedItems().find(i => i.url === dest);
+          if (existing) { B.activate(existing.id); return; }
+        }
+        return a.newTab ? B.newTab({ url: dest }) : (() => { const t = [...B.tabs.values()].find(x => x.view.webContents === e.sender); if (t) { const l = B.locate(t.id); if (l) l.item.url = a.url; e.sender.loadURL(dest); } })();
+      }
       case 'command': return shellCmd('cmd');
       case 'lib:list': {
         const res = B.library.searchWithMeta(a.q, a.kind, a.space, a.collectionId);
@@ -783,6 +797,23 @@ function wireIpc() {
           spaceId: sp ? sp.id : '',
           spaceName: sp ? sp.name : ''
         });
+        if (rec) {
+          const tabTitle = (rec.title && rec.title !== 'Untitled note') ? rec.title.slice(0, 60) : 'Note';
+          const senderTab = B.tabs && [...B.tabs.values()].find(x => x.view.webContents === e.sender);
+          const matchTabs = new Set();
+          if (senderTab) matchTabs.add(senderTab);
+          if (B.tabs && a.noteId) {
+            for (const t of B.tabs.values()) {
+              const l = B.locate(t.id);
+              if (l && l.item && l.item.url && l.item.url.includes('aura://note/') && l.item.url.includes('id=' + a.noteId)) matchTabs.add(t);
+            }
+          }
+          for (const t of matchTabs) {
+            const l = B.locate(t.id);
+            if (l && l.item) { l.item.title = tabTitle; }
+          }
+          if (matchTabs.size) { B.state.save(); B.push(); }
+        }
         B.broadcastInternal('library');
         return rec;
       }
@@ -968,6 +999,14 @@ function wireIpc() {
         B.state.save();
         B.broadcastInternal('inspire');
         return [];
+      }
+      case 'sound:get': return Object.assign({ enabled: true, volume: 0.5, clickStyle: 'soft', hoverStyle: 'soft' }, B.d.settings.sound || {});
+      case 'sound:set': {
+        B.d.settings.sound = Object.assign({ enabled: true, volume: 0.5, clickStyle: 'soft', hoverStyle: 'soft' }, B.d.settings.sound || {}, a.sound || {});
+        B.state.save();
+        B.push(true);
+        B.broadcastInternal('sound');
+        return B.d.settings.sound;
       }
       case 'settings:set': {
         if (a.settings) {

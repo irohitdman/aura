@@ -1,6 +1,6 @@
 // Settings: general, Spaces, passwords, extensions, privacy and shortcuts.
 /* global A, esc, icon, $, isMac, ago */
-const SECTIONS = [['general', 'General'], ['ai', 'Aura AI'], ['spaces', 'Spaces'], ['history', 'History'], ['passwords', 'Passwords'], ['extensions', 'Extensions'], ['privacy', 'Privacy'], ['shortcuts', 'Shortcuts'], ['feedback', 'Help & Feedback'], ['about', 'About Aura']];
+const SECTIONS = [['general', 'General'], ['sound', 'Sound'], ['ai', 'Aura AI'], ['spaces', 'Spaces'], ['history', 'History'], ['passwords', 'Passwords'], ['extensions', 'Extensions'], ['privacy', 'Privacy'], ['shortcuts', 'Shortcuts'], ['feedback', 'Help & Feedback'], ['about', 'About Aura']];
 const AI_DEFAULTS = {
   gemini: { model: 'gemini-3-flash-preview', models: ['gemini-3-flash-preview', 'gemini-flash-lite-latest', 'gemini-2.5-flash', 'gemini-2.5-pro'], keyUrl: 'https://aistudio.google.com/apikey', label: 'Google AI Studio' },
   openai: { model: 'gpt-4o-mini', models: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini', 'o3-mini'], keyUrl: 'https://platform.openai.com/api-keys', label: 'OpenAI Platform' },
@@ -62,6 +62,15 @@ function draw() {
     <div class="set"><span><b>Sidebar</b><small>${isMac ? 'Click the sidebar icon to cycle Hidden → Collapsed → Sticky, or use ⌘⇧1–3.' : 'Click the sidebar icon to cycle Hidden → Collapsed → Sticky.'}</small></span>${seg('sidebar', ui.sidebar, [['hidden', 'Hidden'], ['icons', 'Collapsed'], ['full', 'Sticky']])}</div>
     <div class="set"><span><b>Toolbar</b><small>Keep the top bar Sticky, or set it to Hidden to manage URL, navigation &amp; tools in the sidebar (${isMac ? '⌥⌘B' : 'Alt+Ctrl+B'}).</small></span>${seg('toolbar', ui.toolbar === false ? 'hidden' : 'sticky', [['hidden', 'Hidden'], ['sticky', 'Sticky']])}</div>
     <div class="set"><span><b>Auto Picture-in-Picture</b><small>Float playing videos and music streams when switching apps. Background site videos are ignored.</small></span>${tog(s.autoPip !== false, 'settings.autoPip')}</div>
+  </section>`;
+
+  const snd = Object.assign({ enabled: true, volume: 0.5, clickStyle: 'soft', hoverStyle: 'soft' }, s.sound || {});
+  const volPct = Math.round(Math.max(0, Math.min(1, Number.isFinite(Number(snd.volume)) ? Number(snd.volume) : 0.5)) * 100);
+  h += `<section id="sound"><h2>Sound</h2><p>Subtle feedback on Aura's sidebar, toolbar, and menus. Websites keep their own audio.</p>
+    <div class="set"><span><b>UI sounds</b><small>Enable or mute hover and click feedback across browser chrome.</small></span><button class="tog ${snd.enabled !== false ? 'on' : ''}" data-sound-tog="1" role="switch" aria-checked="${snd.enabled !== false}"><i></i></button></div>
+    <div class="set"><span><b>Volume</b><small>Keep it gentle — default is 50%.</small></span><div class="vol-wrap"><input type="range" id="soundVol" min="0" max="100" step="5" value="${volPct}" aria-label="Sound volume"><span id="soundVolPct">${volPct}%</span></div></div>
+    <div class="set"><span><b>Click sound</b><small>Played when clicking buttons, tabs, and menu items.</small></span><div class="seg">${[['soft', 'Soft'], ['wood', 'Wood'], ['crisp', 'Crisp'], ['air', 'Air'], ['off', 'Off']].map(([v, n]) => `<button class="${snd.clickStyle === v ? 'on' : ''}" data-sound-click="${v}">${n}</button>`).join('')}</div></div>
+    <div class="set"><span><b>Hover sound</b><small>Whisper-quiet cue when moving across controls and references.</small></span><div class="seg">${[['soft', 'Soft'], ['tick', 'Tick'], ['velvet', 'Velvet'], ['glass', 'Glass'], ['off', 'Off']].map(([v, n]) => `<button class="${snd.hoverStyle === v ? 'on' : ''}" data-sound-hover="${v}">${n}</button>`).join('')}</div></div>
   </section>`;
 
   const ai = aiDraft || s.ai || { provider: 'gemini', model: '', apiKey: '', translateTo: 'English' };
@@ -215,9 +224,58 @@ async function setv(path, v) {
   await A.call('settings:set', { [grp]: { [key]: v } });
   await load();
 }
+let _prevCtx = null;
+function previewSound(kind, style, vol) {
+  if (style === 'off' || vol <= 0.001) return;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!_prevCtx) _prevCtx = new AC();
+    if (_prevCtx.state === 'suspended') _prevCtx.resume().catch(() => {});
+    const ctx = _prevCtx, t = ctx.currentTime + 0.004;
+    const osc = ctx.createOscillator(), lp = ctx.createBiquadFilter(), g = ctx.createGain();
+    if (kind === 'hover') {
+      const f = style === 'tick' ? 920 : style === 'velvet' ? 420 : style === 'glass' ? 1160 : 660;
+      osc.type = 'sine'; osc.frequency.setValueAtTime(f, t);
+      lp.type = 'lowpass'; lp.frequency.setValueAtTime(style === 'glass' ? 2200 : 1500, t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(Math.max(0.0002, 0.08 * vol), t + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.025);
+      osc.connect(lp); lp.connect(g); g.connect(ctx.destination);
+      osc.start(t); osc.stop(t + 0.03);
+    } else {
+      osc.type = style === 'wood' ? 'triangle' : 'sine';
+      const fEnd = style === 'wood' ? 305 : style === 'crisp' ? 410 : style === 'air' ? 265 : 235;
+      osc.frequency.setValueAtTime(style === 'air' ? 190 : fEnd * 0.86, t);
+      osc.frequency.exponentialRampToValueAtTime(fEnd, t + 0.042);
+      lp.type = 'lowpass'; lp.frequency.setValueAtTime(style === 'crisp' ? 1500 : 950, t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(Math.max(0.0002, 0.14 * vol), t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.068);
+      osc.connect(lp); lp.connect(g); g.connect(ctx.destination);
+      osc.start(t); osc.stop(t + 0.075);
+    }
+  } catch (_) {}
+}
+async function updateSound(patch, previewKind) {
+  const cur = Object.assign({ enabled: true, volume: 0.5, clickStyle: 'soft', hoverStyle: 'soft' }, (S && S.settings && S.settings.sound) || {});
+  const next = Object.assign(cur, patch);
+  S.settings.sound = next;
+  try { localStorage.setItem('aura_sound_cfg_v1', JSON.stringify(next)); localStorage.setItem('aura_sound_v3', next.enabled ? '1' : '0'); } catch (_) {}
+  await A.call('sound:set', { sound: next });
+  if (previewKind === 'click' && next.enabled) previewSound('click', next.clickStyle, next.volume);
+  if (previewKind === 'hover' && next.enabled) previewSound('hover', next.hoverStyle, next.volume);
+  draw();
+}
 document.addEventListener('click', async (e) => {
   const op = e.target.closest('[data-open]');
   if (op) { e.preventDefault(); return A.call('open', { url: op.dataset.open, newTab: true }); }
+  const stog = e.target.closest('[data-sound-tog]');
+  if (stog) { const cur = Object.assign({ enabled: true, volume: 0.5, clickStyle: 'soft', hoverStyle: 'soft' }, (S && S.settings && S.settings.sound) || {}); return updateSound({ enabled: cur.enabled === false }, cur.enabled === false ? 'click' : null); }
+  const sc = e.target.closest('[data-sound-click]');
+  if (sc) return updateSound({ clickStyle: sc.dataset.soundClick }, 'click');
+  const sh = e.target.closest('[data-sound-hover]');
+  if (sh) return updateSound({ hoverStyle: sh.dataset.soundHover }, 'hover');
   const t = e.target.closest('[data-tog]');
   if (t) { const [g, k] = t.dataset.tog.split('.'); return setv(t.dataset.tog, !S[g][k]); }
   const sg = e.target.closest('[data-seg]');
@@ -342,6 +400,16 @@ document.addEventListener('click', async (e) => {
   if (a.dataset.act === 'replayWelcome') { A.call('open', { url: 'aura://welcome/', newTab: false }); }
 });
 document.addEventListener('input', async (e) => {
+  if (e.target.id === 'soundVol') {
+    const pct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+    const el = $('#soundVolPct'); if (el) el.textContent = pct + '%';
+    const cur = Object.assign({ enabled: true, volume: 0.5, clickStyle: 'soft', hoverStyle: 'soft' }, (S && S.settings && S.settings.sound) || {});
+    const next = Object.assign(cur, { volume: pct / 100 });
+    S.settings.sound = next;
+    try { localStorage.setItem('aura_sound_cfg_v1', JSON.stringify(next)); } catch (_) {}
+    A.call('sound:set', { sound: next });
+    return;
+  }
   if (e.target.id === 'aiKey' && aiDraft) { aiDraft.apiKey = e.target.value; return; }
   if (e.target.id === 'aiLang' && aiDraft) { aiDraft.translateTo = e.target.value; return; }
   if (e.target.id === 'extIn') { extDraft = e.target.value; return; }
@@ -355,6 +423,12 @@ document.addEventListener('input', async (e) => {
   }
 });
 document.addEventListener('change', (e) => {
+  if (e.target.id === 'soundVol') {
+    const pct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+    const cur = Object.assign({ enabled: true, volume: 0.5, clickStyle: 'soft', hoverStyle: 'soft' }, (S && S.settings && S.settings.sound) || {});
+    if (cur.enabled) previewSound('click', cur.clickStyle, pct / 100);
+    return;
+  }
   if (!aiDraft) aiDraft = Object.assign({ provider: 'gemini', model: '', apiKey: '', translateTo: 'English' }, (S && S.settings && S.settings.ai) || {});
   if (e.target.id === 'aiProv') { aiDraft.provider = e.target.value; aiDraft.model = ''; aiMsg = null; draw(); if (aiDraft.apiKey) fetchAiModels(); return; }
   if (e.target.id === 'aiKey' && e.target.value.trim()) { aiDraft.apiKey = e.target.value; fetchAiModels(); return; }

@@ -1,10 +1,11 @@
 // Shared by Aura's own pages: theme from the current Space, icons and small helpers.
-const A = window.aura;
+const A = window.aura || (() => { try { return window.parent && window.parent.aura; } catch (_) { return null; } })();
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = (s, r = document) => r.querySelector(s);
 const isMac = navigator.platform.startsWith('Mac');
 
 async function applyTheme() {
+  if (!A || typeof A.call !== 'function') return;
   const t = await A.call('theme');
   if (!t) return;
   const r = document.documentElement.style;
@@ -14,7 +15,7 @@ async function applyTheme() {
   document.documentElement.classList.toggle('ts-large', t.textSize === 'large');
 }
 applyTheme();
-A.on(w => { if (w === 'theme') applyTheme(); });
+if (A && typeof A.on === 'function') A.on(w => { if (w === 'theme') applyTheme(); });
 
 const PATHS = {
   search: 'M11 4.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM20 20l-4.2-4.2',

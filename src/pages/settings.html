@@ -84,6 +84,9 @@ html.lightmode .ext-msg.err { color: #b42318; }
   .keys { grid-template-columns: 110px minmax(0, 1fr); }
 }
 select:focus-visible, .sp input[type=text]:focus-visible, .ext-bar input:focus-visible { border-color: var(--accent); outline: 2px solid var(--accent30); outline-offset: 1px; }
+.vol-wrap { display: inline-flex; align-items: center; gap: 10px; }
+.vol-wrap input[type=range] { width: 150px; accent-color: var(--accent); cursor: pointer; }
+.vol-wrap span { font: 500 11.5px var(--mono); color: var(--mute); min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
 </style>
 </head>
 <body>

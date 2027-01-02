@@ -664,7 +664,10 @@ class Browser {
       if (it) {
         it.url = url;
         const internal = url.match(/^aura:\/\/([a-z]+)/);
-        if (internal) { it.title = INTERNAL_TITLES[internal[1]] || it.title; it.fav = null; }
+        if (internal) {
+          if (internal[1] !== 'note' || !it.title || it.title === 'Untitled note') it.title = INTERNAL_TITLES[internal[1]] || it.title;
+          it.fav = null;
+        }
         this.state.save();
       }
       t.look = null; t.find = null;
@@ -2060,7 +2063,7 @@ class Browser {
       spaces: this.d.spaces, active: this.d.active,
       pins: sp.pins.map(dec), folders: sp.folders.map(x => ({ id: x.id, name: x.name, open: x.open, items: x.items.map(dec) })), today: sp.today.map(dec),
       split: this.activeSplit(), splitRatio: sp.splitRatio || 0.5,
-      ui: this.d.ui, settings: { search: this.d.settings.search, searchName: (SEARCH[this.d.settings.search] || SEARCH.google).name, aiConfigured: !!(this.d.settings.ai && this.d.settings.ai.apiKey) },
+      ui: this.d.ui, settings: { search: this.d.settings.search, searchName: (SEARCH[this.d.settings.search] || SEARCH.google).name, aiConfigured: !!(this.d.settings.ai && this.d.settings.ai.apiKey), sound: Object.assign({ enabled: true, volume: 0.5, clickStyle: 'soft', hoverStyle: 'soft' }, this.d.settings.sound || {}) },
       theme: this.theme(), frame: f, full: this.win && this.win.isFullScreen(),
       rt: { overlay: this.rt.overlay, still: this.rt.overlay ? this.rt.still : null, revealSide: this.rt.revealSide, hidingReveal: !!this._hidingRevealOverlay, revealRight: !!this.rt.revealRight, hidingRight: !!this._hidingRightOverlay, rightAddOpen: !!this.rt.rightAddOpen, revealBar: this.rt.revealBar, revealLights: this.rt.revealLights, flash: this.rt.flash, downloads: this.rt.downloadsActive, renameFolder: this.rt.renameFolder, focusDaily: this.rt.focusDaily, aura: this.rt.aura, splitDragging: !!this.rt.splitDragging, picking: !!this.rt.picking, pickedCode: this.rt.pickedCode || null },
       page: cur ? {

@@ -534,10 +534,17 @@ class Library {
   upsertNote({ noteId, title = '', html = '', text = '', spaceId = '', spaceName = '' } = {}) {
     if (!noteId) return null;
     const cm = this._collectionMap();
-    const existing = this.index.data.saves.find(s => s.kind === 'note' && s.noteId === noteId);
-    const cleanTitle = String(title || '').trim() || 'Untitled note';
+    const existing = this.index.data.saves.find(s =>
+      s.kind === 'note' && (
+        s.noteId === noteId ||
+        s.id === noteId ||
+        (s.url && s.url.includes('id=' + noteId))
+      )
+    );
+    const cleanTitle = String(title || '').trim().slice(0, 60) || 'Untitled note';
     const cleanBody = String(text || html.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
     if (existing) {
+      existing.noteId = existing.noteId || noteId;
       existing.title = cleanTitle;
       existing.noteBody = cleanBody;
       existing.noteHtml = html;

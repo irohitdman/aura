@@ -27,8 +27,12 @@
   .ig-addbtn { height: 28px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--line, #2B2E38); background: var(--plate, #181920); color: var(--ink, #F2F2F2); font: 500 11.5px var(--ui, 'Geist', sans-serif); cursor: pointer; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; transition: background .12s, border-color .12s; }
   .ig-addbtn:hover { background: var(--key, #252834); border-color: var(--accent, #9EB8D9); }
 
-  /* Curava-inspired HTML5 Canvas wall */
-  .ig-wall { position: relative; flex: 1; min-height: 0; width: 100%; overflow: hidden; }
+  /* Curava-inspired HTML5 Canvas wall with soft eased horizontal edge fades */
+  .ig-wall {
+    position: relative; flex: 1; min-height: 0; width: 100%; overflow: hidden;
+    -webkit-mask-image: linear-gradient(to right, transparent 0%, rgba(0,0,0,.38) 22px, #000 72px, #000 calc(100% - 72px), rgba(0,0,0,.38) calc(100% - 22px), transparent 100%);
+    mask-image: linear-gradient(to right, transparent 0%, rgba(0,0,0,.38) 22px, #000 72px, #000 calc(100% - 72px), rgba(0,0,0,.38) calc(100% - 22px), transparent 100%);
+  }
   #wallCanvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
   #wallCanvas.dragging { cursor: grabbing; }
   #wallCanvas.over { cursor: pointer; }
@@ -258,7 +262,14 @@
   const MONO_BG = ['#2563EB', '#7C3AED', '#0D9488', '#D97706', '#DC2626', '#4F46E5', '#059669', '#3F3F46'];
 
   let activeCat = 'All', query = '', hintCat = null;
-  let soundOn = (() => { try { return localStorage.getItem('aura_sound_v3') !== '0'; } catch (_) { return true; } })();
+  let soundCfg = (() => {
+    try {
+      const s = JSON.parse(localStorage.getItem('aura_sound_cfg_v1') || 'null');
+      if (s && typeof s === 'object') return Object.assign({ enabled: true, volume: 0.5, clickStyle: 'soft', hoverStyle: 'soft' }, s);
+      return { enabled: localStorage.getItem('aura_sound_v3') !== '0', volume: 0.5, clickStyle: 'soft', hoverStyle: 'soft' };
+    } catch (_) { return { enabled: true, volume: 0.5, clickStyle: 'soft', hoverStyle: 'soft' }; }
+  })();
+  let soundOn = soundCfg.enabled !== false;
   let ctxTarget = null, editingKey = null, formCat = 'Web references', toastTimer = null, lastRemoved = null;
   let randTimer = null, randTile = null;
 
@@ -350,7 +361,7 @@
     return BASE_ITEMS.filter(b => hidden.has(normUrl(b.url)));
   }
 
-  // ---------- Exact Curava-style pentatonic Tonette synthesis ----------
+  // ---------- Subtle warm UI sound synced with Aura Settings ----------
   let lastTickAt = 0;
   let audioCtx = null;
   function getCtx() {
@@ -361,67 +372,75 @@
     if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
     return audioCtx;
   }
-  function playTick(transpose = 0, gain = 0.22) {
-    if (!soundOn) return;
+  function playTick(transpose = 0, gain = 0.14) {
+    if (!soundOn || soundCfg.hoverStyle === 'off' || soundCfg.volume <= 0.001) return;
     const nowMs = performance.now();
-    if (nowMs - lastTickAt < 45) return;
+    if (nowMs - lastTickAt < 56) return;
     lastTickAt = nowMs;
     const ctx = getCtx();
     if (!ctx || ctx.state !== 'running') return;
     const t = ctx.currentTime + 0.004;
-    const freq = 1289 * Math.pow(2, transpose / 12);
-    const osc = ctx.createOscillator(), og = ctx.createGain();
+    const baseFreq = soundCfg.hoverStyle === 'tick' ? 920 : soundCfg.hoverStyle === 'velvet' ? 420 : soundCfg.hoverStyle === 'glass' ? 1160 : 660;
+    const freq = baseFreq * Math.pow(2, Math.max(-4, Math.min(5, transpose)) / 18);
+    const osc = ctx.createOscillator(), lp = ctx.createBiquadFilter(), og = ctx.createGain();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(freq, t);
+    lp.type = 'lowpass'; lp.frequency.setValueAtTime(soundCfg.hoverStyle === 'glass' ? 2400 : 1600, t);
+    const peak = Math.max(0.0002, 0.22 * gain * soundCfg.volume);
     og.gain.setValueAtTime(0.0001, t);
-    og.gain.linearRampToValueAtTime(0.42 * gain, t + 0.001);
-    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.021);
-    osc.connect(og); og.connect(ctx.destination);
-    osc.start(t); osc.stop(t + 0.025);
-    // 4ms bandpass 5200Hz transient click
-    const nlen = Math.floor(ctx.sampleRate * 0.005);
-    const nbuf = ctx.createBuffer(1, nlen, ctx.sampleRate);
-    const ch = nbuf.getChannelData(0);
-    for (let i = 0; i < nlen; i++) ch[i] = (Math.random() * 2 - 1) * (1 - i / nlen);
-    const ns = ctx.createBufferSource(); ns.buffer = nbuf;
-    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.setValueAtTime(5200, t); bp.Q.setValueAtTime(1, t);
-    const ng = ctx.createGain(); ng.gain.setValueAtTime(0.35 * gain, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.005);
-    ns.connect(bp); bp.connect(ng); ng.connect(ctx.destination);
-    ns.start(t); ns.stop(t + 0.006);
+    og.gain.linearRampToValueAtTime(peak, t + 0.004);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.024);
+    osc.connect(lp); lp.connect(og); og.connect(ctx.destination);
+    osc.start(t); osc.stop(t + 0.028);
   }
   function playOpen() {
-    if (!soundOn) return;
+    if (!soundOn || soundCfg.clickStyle === 'off' || soundCfg.volume <= 0.001) return;
     const ctx = getCtx();
     if (!ctx || ctx.state !== 'running') return;
     const t = ctx.currentTime + 0.004;
     const osc = ctx.createOscillator(), lp = ctx.createBiquadFilter(), g = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(362 * Math.pow(2, -7 / 12), t);
-    osc.frequency.exponentialRampToValueAtTime(362, t + 0.09);
-    lp.type = 'lowpass'; lp.Q.setValueAtTime(4, t);
-    lp.frequency.setValueAtTime(600, t); lp.frequency.exponentialRampToValueAtTime(2400, t + 0.09);
+    osc.type = soundCfg.clickStyle === 'wood' ? 'triangle' : 'sine';
+    const fEnd = soundCfg.clickStyle === 'wood' ? 305 : soundCfg.clickStyle === 'crisp' ? 410 : soundCfg.clickStyle === 'air' ? 265 : 235;
+    const fStart = soundCfg.clickStyle === 'air' ? 190 : fEnd * 0.85;
+    osc.frequency.setValueAtTime(fStart, t);
+    osc.frequency.exponentialRampToValueAtTime(fEnd, t + 0.045);
+    lp.type = 'lowpass'; lp.Q.setValueAtTime(1.2, t);
+    lp.frequency.setValueAtTime(soundCfg.clickStyle === 'crisp' ? 1500 : 950, t);
+    const peak = Math.max(0.0002, 0.14 * soundCfg.volume);
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(0.36, t + 0.008);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.165);
+    g.gain.linearRampToValueAtTime(peak, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.068);
     osc.connect(lp); lp.connect(g); g.connect(ctx.destination);
-    osc.start(t); osc.stop(t + 0.175);
+    osc.start(t); osc.stop(t + 0.074);
   }
   window.addEventListener('pointerdown', getCtx, { passive: true });
   window.addEventListener('message', (e) => {
-    if (e.data && e.data.type === 'aura-sound' && typeof e.data.on === 'boolean') soundOn = e.data.on;
+    if (e.data && e.data.type === 'aura-sound') {
+      if (e.data.cfg && typeof e.data.cfg === 'object') {
+        soundCfg = Object.assign({ enabled: true, volume: 0.5, clickStyle: 'soft', hoverStyle: 'soft' }, soundCfg, e.data.cfg);
+        soundOn = soundCfg.enabled !== false && soundCfg.volume > 0.001;
+      } else if (typeof e.data.on === 'boolean') {
+        soundOn = e.data.on;
+        soundCfg.enabled = e.data.on;
+      }
+    }
     if (e.data && e.data.type === 'aura-inspire-sync') syncHiddenFromHost();
   });
   window.addEventListener('storage', (e) => {
     if (e.key === HIDDEN_KEY || e.key === CUSTOM_KEY) { renderCats(); rebuild(); updateRestoreBtn(); }
-    if (e.key === 'aura_sound_v3') soundOn = e.newValue !== '0';
+    if (e.key === 'aura_sound_cfg_v1' && e.newValue) {
+      try { soundCfg = Object.assign({ enabled: true, volume: 0.5, clickStyle: 'soft', hoverStyle: 'soft' }, JSON.parse(e.newValue)); soundOn = soundCfg.enabled !== false; } catch (_) {}
+    } else if (e.key === 'aura_sound_v3') {
+      soundOn = e.newValue !== '0'; soundCfg.enabled = soundOn;
+    }
   });
 
   function openUrl(url) {
     const href = cleanHref(url);
-    const b = window.aura || (typeof A !== 'undefined' ? A : null);
-    if (b && typeof b.call === 'function') b.call('open', { url: href, newTab: true });
-    else if (window.parent && window.parent.aura && typeof window.parent.aura.call === 'function') window.parent.aura.call('newTab', { url: href });
-    else window.open(href, '_blank', 'noopener');
+    if (!href) return;
+    const b = auraBridge();
+    if (b) { b.call('open', { url: href, newTab: true }); return; }
+    window.open(href, '_blank', 'noopener');
   }
   function filtered() {
     const items = allVisibleItems();
@@ -787,14 +806,29 @@
       grab.lastY = e.clientY;
     }
   });
-  function endGrab() {
+  function hitTestAt(cx, cy) {
+    const r = canvas.getBoundingClientRect();
+    const pxX = cx - r.left, pxY = cy - r.top;
+    let best = null, bestD = Infinity;
+    for (let i = 0; i < tiles.length; i++) {
+      const t = tiles[i];
+      if (!t.bz) continue;
+      const d = Math.hypot(t.bx - pxX, t.by - pxY);
+      if (d < bestD && d < Math.max(t.bz * 0.72, px * 0.72)) { bestD = d; best = t; }
+    }
+    return best;
+  }
+  function endGrab(e) {
     if (!grab) return;
     const wasDrag = grab.moved;
     grab = null;
     canvas.classList.remove('dragging');
-    if (!wasDrag && over) {
-      playOpen();
-      openUrl(over.it.url);
+    if (!wasDrag) {
+      const target = over || (e && hitTestAt(e.clientX, e.clientY));
+      if (target && target.it && target.it.url) {
+        playOpen();
+        openUrl(target.it.url);
+      }
     }
   }
   canvas.addEventListener('pointerup', endGrab);

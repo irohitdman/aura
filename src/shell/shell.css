@@ -249,6 +249,8 @@ body.mac:not(.full) #strip .sttop { height: 34px; margin-bottom: 2px; }
 .key { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; color: var(--mute); flex: none; position: relative; transition: background-color .15s ease, color .15s ease, box-shadow .15s ease; }
 .key:hover { background: var(--key); color: var(--ink); }
 .key.dim { opacity: .35; pointer-events: none; }
+.key.muted, .tkey.muted { color: var(--mute); opacity: .58; pointer-events: auto; }
+.key.muted:hover, .tkey.muted:hover { color: var(--ink); opacity: 1; background: var(--key); }
 .key.on { background: var(--key); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent30); }
 .key .badge, .tkey .badge { position: absolute; right: 3px; top: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .bar-right { display: flex; align-items: center; gap: 6px; flex: none; position: relative; }

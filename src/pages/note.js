@@ -1,6 +1,15 @@
 (function () {
+  const TITLE_MAX = 60;
   const params = new URLSearchParams(location.search);
-  const noteId = (params.get('id') || location.hash.replace(/^#/, '') || 'default').replace(/[^a-z0-9_-]/gi, '') || 'default';
+  let noteId = (params.get('id') || location.hash.replace(/^#/, '') || '').replace(/[^a-z0-9_-]/gi, '');
+  if (!noteId) {
+    noteId = 'n' + Date.now().toString(36);
+    try {
+      const next = new URLSearchParams(location.search);
+      next.set('id', noteId);
+      history.replaceState(null, '', location.pathname + '?' + next.toString());
+    } catch (_) {}
+  }
   const KEY = 'aura_note_' + noteId;
 
   const titleEl = document.getElementById('noteTitle');
@@ -58,9 +67,10 @@
   }
 
   function syncTitle() {
-    const t = titleEl.value.trim() || 'Untitled note';
+    if (titleEl.value.length > TITLE_MAX) titleEl.value = titleEl.value.slice(0, TITLE_MAX);
+    const t = titleEl.value.trim().slice(0, TITLE_MAX) || 'Untitled note';
     crumbEl.textContent = t;
-    document.title = t;
+    document.title = t === 'Untitled note' ? 'Note' : t;
   }
 
   function plainTextFromEditor() {
@@ -94,7 +104,7 @@
   function saveNow() {
     clearTimeout(saveTimer);
     try {
-      const title = titleEl.value.trim();
+      const title = titleEl.value.trim().slice(0, TITLE_MAX);
       const html = editorEl.innerHTML;
       const text = plainTextFromEditor() || (editorEl.innerText || '').trim();
       const payload = { id: noteId, title, html, text, updatedAt: Date.now() };

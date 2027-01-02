@@ -744,6 +744,13 @@ const SHELL_SHIM = `
         const f = d.folders.find(x => x.id === arg.id);
         if (f) Object.assign(f, arg);
       }
+      else if (type === 'soundSet') {
+        const pd = window.__PREVIEW_DATA__;
+        const next = Object.assign({ enabled: true, volume: 0.5, clickStyle: 'soft', hoverStyle: 'soft' }, (pd && pd.settings && pd.settings.sound) || {}, arg.sound || {});
+        if (pd && pd.settings) pd.settings.sound = next;
+        try { localStorage.setItem('aura_sound_cfg_v1', JSON.stringify(next)); localStorage.setItem('aura_sound_v3', next.enabled ? '1' : '0'); } catch (_) {}
+        return next;
+      }
       else if (type === 'ui') {
         Object.assign(state.ui, arg);
         if (state.ui.sidebar !== 'hidden') state.rt.revealSide = false;
@@ -1122,9 +1129,15 @@ const PAGE_SHIM = `
       if (type === 'lib:note-upsert') {
         const pd = window.parent.__PREVIEW_DATA__;
         if (pd && Array.isArray(pd.saves)) {
-          const ex = pd.saves.find(s => s.kind === 'note' && s.noteId === arg.noteId);
+          const cleanTitle = (arg.title || '').trim().slice(0, 60) || 'Untitled note';
+          const ex = pd.saves.find(s => s.kind === 'note' && (s.noteId === arg.noteId || s.id === arg.noteId || (s.url && s.url.includes('id=' + arg.noteId))));
+          const tabTitle = cleanTitle === 'Untitled note' ? 'Note' : cleanTitle;
+          if (pd.state && pd.state.today) {
+            pd.state.today.forEach(t => { if (t.url && t.url.includes('aura://note/') && (!arg.noteId || t.url.includes('id=' + arg.noteId))) t.title = tabTitle; });
+          }
           if (ex) {
-            ex.title = (arg.title || '').trim() || 'Untitled note';
+            ex.noteId = ex.noteId || arg.noteId;
+            ex.title = cleanTitle;
             ex.noteBody = arg.text != null ? arg.text : ex.noteBody;
             ex.noteHtml = arg.html != null ? arg.html : ex.noteHtml;
             ex.updatedAt = Date.now();
@@ -1356,6 +1369,20 @@ const PAGE_SHIM = `
         try { localStorage.removeItem('aura_inspire_hidden'); } catch (_) {}
         return [];
       }
+      if (type === 'sound:get') {
+        try {
+          const s = JSON.parse(localStorage.getItem('aura_sound_cfg_v1') || 'null');
+          if (s && typeof s === 'object') return Object.assign({ enabled: true, volume: 0.5, clickStyle: 'soft', hoverStyle: 'soft' }, s);
+        } catch (_) {}
+        return { enabled: true, volume: 0.5, clickStyle: 'soft', hoverStyle: 'soft' };
+      }
+      if (type === 'sound:set') {
+        const pd = window.parent.__PREVIEW_DATA__;
+        const next = Object.assign({ enabled: true, volume: 0.5, clickStyle: 'soft', hoverStyle: 'soft' }, (pd && pd.settings && pd.settings.sound) || {}, arg.sound || {});
+        if (pd && pd.settings) pd.settings.sound = next;
+        try { localStorage.setItem('aura_sound_cfg_v1', JSON.stringify(next)); localStorage.setItem('aura_sound_v3', next.enabled ? '1' : '0'); } catch (_) {}
+        return next;
+      }
       if (type === 'ai:models') {
         const prov = (arg && arg.ai && arg.ai.provider) || 'gemini';
         const map = {
@@ -1434,7 +1461,7 @@ const PAGE_SHIM = `
       if (type === 'default:set') return true;
       if (type === 'clear-site-data') return true;
       if (type === 'open' && arg.url) {
-        window.parent.postMessage({ type: 'aura-preview-open', url: arg.url, newTab: true }, '*');
+        (window.top || window.parent).postMessage({ type: 'aura-preview-open', url: arg.url, newTab: true }, '*');
         return true;
       }
       return null;
@@ -1457,7 +1484,7 @@ const PAGE_SHIM = `
       e.stopPropagation();
       const titleEl = a.querySelector('.dm b, b');
       const title = (titleEl && titleEl.textContent) || a.textContent.trim().slice(0, 48);
-      window.parent.postMessage({ type: 'aura-preview-open', url: href, title, newTab: true }, '*');
+      (window.top || window.parent).postMessage({ type: 'aura-preview-open', url: href, title, newTab: true }, '*');
     }
   }, true);
 })();
