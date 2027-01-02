@@ -7,7 +7,7 @@ const isMac = navigator.platform.startsWith('Mac');
 
 let S = null;          // last state from the main process
 let pop = null;        // open popover id
-let cmdMode = 'find';  // 'find' (⌘K) or 'address' (⌘L)
+let cmdMode = 'address';  // 'address' (⌘L) or 'find'
 let cmdItems = [], cmdSel = 0, cmdSeq = 0;
 let findOn = false;
 let ed = null;         // Space editor draft
@@ -17,7 +17,7 @@ const last = {};       // last rendered html per region
 function put(el, key, html) { if (last[key] !== html) { last[key] = html; el.innerHTML = html; } }
 
 // ---------- helpers ----------
-const INTERNAL = { newtab: ['daily', 'Daily'], welcome: ['sparkles', 'Welcome'], library: ['library', 'Library'], history: ['clock', 'History'], downloads: ['download', 'Downloads'], settings: ['gear', 'Settings'], error: ['info', 'Page didn’t load'] };
+const INTERNAL = { newtab: ['daily', 'Daily'], welcome: ['sparkles', 'Welcome'], library: ['library', 'Library'], history: ['clock', 'History'], downloads: ['download', 'Downloads'], settings: ['gear', 'Settings'], note: ['pen', 'Note'], error: ['info', 'Page didn’t load'] };
 function internalOf(url) { const m = /^aura:\/\/([a-z]+)/.exec(url || ''); return m ? m[1] : null; }
 function brandMark(size = 24) {
   return `<img class="brand-mark" src="../../assets/icon.png" width="${size}" height="${size}" alt="" aria-hidden="true">`;
@@ -74,7 +74,11 @@ function fav(it, cls = '') {
   if (h) return `<span class="fav ${cls}"><img src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(h)}&sz=64" width="18" height="18" alt=""></span>`;
   return `<span class="fav ${cls}">${icon('globe', 15)}</span>`;
 }
-function titleOf(it) { const k = internalOf(it.url); return k && INTERNAL[k] ? INTERNAL[k][1] : (it.title || it.url); }
+function titleOf(it) {
+  const k = internalOf(it.url);
+  if (k === 'note') return (it.title && it.title !== 'Note' && it.title !== 'Untitled note') ? it.title : 'Note';
+  return k && INTERNAL[k] ? INTERNAL[k][1] : (it.title || it.url);
+}
 function allItems() { if (!S) return []; const out = [...S.pins]; S.folders.forEach(f => out.push(...f.items)); out.push(...S.today); return out; }
 function keyFor(id) { const i = allItems().findIndex(x => x.id === id); return i >= 0 && i < 8 ? (isMac ? '⌘' : 'Ctrl+') + (i + 1) : ''; }
 function status(it) {
@@ -102,13 +106,7 @@ const SIDEBAR_STATES = {
   full: { icon: 'sidebar', label: 'Sticky', next: 'hidden', nextLabel: 'Hidden' }
 };
 function sidebarMeta() {
-  const noBar = S && S.ui && S.ui.toolbar === false;
   const cur = (S && S.ui && S.ui.sidebar) || 'full';
-  if (noBar) {
-    return cur === 'hidden'
-      ? { icon: 'sidebarHidden', label: 'Hidden', next: 'full', nextLabel: 'Sticky' }
-      : { icon: 'sidebar', label: 'Sticky', next: 'hidden', nextLabel: 'Hidden' };
-  }
   return SIDEBAR_STATES[cur] || SIDEBAR_STATES.full;
 }
 function cycleSidebar() {
@@ -175,20 +173,21 @@ function renderSide() {
       <button class="snav-key" data-act="reload" title="${p.loading ? 'Stop' : 'Reload'}" aria-label="${p.loading ? 'Stop loading' : 'Reload'}">${icon(p.loading ? 'stop' : 'reload', 13)}</button>`;
     put($('#stopNav'), 'stopNav', navHtml);
     $('#stopSep').classList.remove('off');
-    put($('#sideWellWrap'), 'sideWellWrap', `<div class="well ${w.cls}" role="button" tabindex="0" aria-label="Address bar" data-act="${w.cls === 'flash' && S.rt.flash && S.rt.flash.pw ? 'noop' : 'address'}">${w.html}</div>${p.loading ? '<span class="loadline"></span>' : ''}`);
+    put($('#sideWellWrap'), 'sideWellWrap', `<div class="well ${w.cls}" role="button" tabindex="0" aria-label="Address bar" data-act="${w.cls === 'flash' && S.rt.flash && S.rt.flash.pw ? 'noop' : 'address'}">${w.html}</div>${S.extCount ? `<button class="ext-addr-btn ${pop === 'extMenu' ? 'on' : ''}" data-act="extMenu" title="Extensions" aria-label="Extensions">${icon('puzzle', 16)}</button>` : ''}${p.loading ? '<span class="loadline"></span>' : ''}`);
     const look = p.look;
     const sw = look && look.colours && look.colours.length ? look.colours.slice(0, 4) : null;
     const topFace = look && look.faces && look.faces.length ? look.faces[0] : null;
     const hasInspect = !!(sw || topFace);
-    put($('#sideTools'), 'sideTools', `<button class="pal ${S.ui.panel ? 'on' : ''}" data-act="panel" title="Inspect & Aura Farming  ${isMac ? '⌘I' : ''}">
-        <span class="pal-main">${hasInspect ? `${sw ? `<span class="pal-cols">${sw.map(c => `<i style="background:${esc(c.hex)}"></i>`).join('')}</span>` : ''}${sw && topFace ? '<span class="pal-sep"></span>' : ''}${topFace ? `<span class="pal-type"><b>Aa</b>${esc(topFace.family)}</span>` : ''}` : `${icon('area', 16)}<span>Inspect</span>`}</span>
+    put($('#sideTools'), 'sideTools', `<button class="pal ${S.ui.panel ? 'on' : ''}" data-act="panel" title="Inspect & Aura AI  ${isMac ? '⌘I' : ''}">
+        <span class="pal-main">${hasInspect ? `${sw ? `<span class="pal-cols">${sw.map(c => `<i style="background:${esc(c.hex)}"></i>`).join('')}</span>` : ''}${sw && topFace ? '<span class="pal-sep"></span>' : ''}${topFace ? `<span class="pal-type"><b>Aa</b></span>` : ''}` : `${icon('area', 16)}<span>Inspect</span>`}</span>
         <em>${isMac ? '⌘I' : 'Inspect'}</em>
       </button>
       <button class="barbtn ${S.split ? 'on' : ''}" data-act="splitToggle" title="${S.split ? 'Close Split View' : 'Split View'}">${icon('split', 17)}</button>`);
     put($('#sideUtil'), 'sideUtil', `<button class="libbtn ${internalOf(p.url) === 'library' ? 'on' : ''}" data-act="library" title="Library  ${isMac ? '⌘⇧O' : ''}">${icon('library', 15)}<span>Library</span></button>
+      <button class="key ${soundEnabled() ? 'on' : 'muted'}" data-act="soundToggle" title="${soundEnabled() ? 'Mute UI sounds' : 'Enable UI sounds'}" aria-label="${soundEnabled() ? 'Sound: On' : 'Sound: Off'}" aria-pressed="${soundEnabled()}">${icon(soundEnabled() ? 'volume' : 'volumeOff', 16)}</button>
       <button class="key ${internalOf(p.url) === 'downloads' ? 'on' : ''}" data-act="downloads" title="Downloads  ${isMac ? '⌥⌘L' : ''}" aria-label="Downloads">${icon('download', 16)}${S.rt.downloads ? '<span class="badge"></span>' : ''}</button>
       <button class="key ${internalOf(p.url) === 'settings' ? 'on' : ''}" data-act="settings" title="Settings  ${isMac ? '⌘,' : ''}" aria-label="Settings">${icon('gear', 16)}</button>
-      <button class="key ${pop === 'moreMenu' ? 'on' : ''}" data-act="moreMenu" title="Show Toolbar, Zoom & More" aria-label="More">${icon('more', 16)}</button>`);
+      <button class="key ${pop === 'moreMenu' ? 'on' : ''}" data-act="moreMenu" title="Appearance & More" aria-label="Appearance & More">${icon('more', 18)}</button>`);
   } else {
     put($('#stopNav'), 'stopNav', '');
     $('#stopSep').classList.add('off');
@@ -200,7 +199,10 @@ function renderStrip() {
   let n = 0;
   const k = (it, pinned) => { n++; return `<button class="tkey ${pinned ? 'pinned' : ''} ${it.on ? 'on' : ''} ${it.live ? '' : 'asleep'}" data-act="activate" data-id="${it.id}" title="${esc(titleOf(it))}">${fav(it)}${n <= 9 ? `<span class="num">${n}</span>` : ''}</button>`; };
   const sb = sidebarMeta();
-  let h = `<div class="sttop"><button class="sbk" data-act="cycleSidebar" title="Sidebar: ${sb.label} · Click for ${sb.nextLabel}" aria-label="Sidebar: ${sb.label} · Click for ${sb.nextLabel}">${icon(sb.icon, 19)}</button></div><div class="sc">`;
+  const noBar = S && S.ui && S.ui.toolbar === false;
+  let h = `<div class="sttop"><button class="sbk" data-act="cycleSidebar" title="Sidebar: ${sb.label} · Click for ${sb.nextLabel}" aria-label="Sidebar: ${sb.label} · Click for ${sb.nextLabel}">${icon(sb.icon, 19)}</button></div>`;
+  if (noBar) h += `<button class="tkey" data-act="address" title="Search or enter address  ${isMac ? '⌘L' : 'Ctrl+L'}" aria-label="Search or enter address">${icon('search', 16)}</button><span class="sep"></span>`;
+  h += `<div class="sc">`;
   S.pins.forEach(p => { h += k(p, true); });
   if (S.pins.length) h += `<span class="sep"></span>`;
   S.folders.forEach(f => { h += `<div class="sfold"><button class="fic" data-act="folder" data-id="${f.id}" title="${esc(f.name)}">${icon(f.open ? 'folderOpen' : 'folder', 18)}</button>${f.open ? f.items.map(it => k(it)).join('') : ''}</div>`; });
@@ -214,6 +216,16 @@ function renderStrip() {
     sysToday.forEach(it => { h += k(it); });
   }
   h += `</div>`;
+  if (noBar) {
+    const curUrl = (S.page && S.page.url) || '';
+    h += `<span class="sep"></span>`;
+    h += `<button class="tkey ${S.ui.panel ? 'on' : ''}" data-act="panel" title="Inspect & Aura AI  ${isMac ? '⌘I' : ''}" aria-label="Inspect">${icon('area', 17)}</button>`;
+    h += `<button class="tkey ${S.split ? 'on' : ''}" data-act="splitToggle" title="${S.split ? 'Close Split View' : 'Split View'}" aria-label="${S.split ? 'Close Split View' : 'Split View'}">${icon('split', 17)}</button>`;
+    h += `<button class="tkey ${soundEnabled() ? 'on' : 'muted'}" data-act="soundToggle" title="${soundEnabled() ? 'Mute UI sounds' : 'Enable UI sounds'}" aria-label="${soundEnabled() ? 'Sound: On' : 'Sound: Off'}" aria-pressed="${soundEnabled()}">${icon(soundEnabled() ? 'volume' : 'volumeOff', 17)}</button>`;
+    h += `<button class="tkey ${internalOf(curUrl) === 'library' ? 'on' : ''}" data-act="library" title="Library  ${isMac ? '⌘⇧O' : ''}" aria-label="Library">${icon('library', 17)}</button>`;
+    h += `<button class="tkey ${internalOf(curUrl) === 'downloads' ? 'on' : ''}" data-act="downloads" title="Downloads  ${isMac ? '⌥⌘L' : ''}" aria-label="Downloads">${icon('download', 17)}${S.rt.downloads ? '<span class="badge"></span>' : ''}</button>`;
+    h += `<button class="tkey ${pop === 'moreMenu' ? 'on' : ''}" data-act="moreMenu" title="Appearance & More" aria-label="Appearance & More">${icon('more', 17)}</button>`;
+  }
   h += `<div class="sspaces">${S.spaces.map(sp => `<button class="spi ${sp.id === S.active ? 'on' : ''}" data-act="space" data-id="${sp.id}" title="${esc(sp.name)}" aria-label="${esc(sp.name)}">${icon(sp.icon, 19)}</button>`).join('')}</div>`;
   h += `<button class="sbk" data-act="nmenu" title="New" aria-label="New tab, folder or Space">${icon('plus', 18)}</button>`;
   put($('#strip'), 'strip', h);
@@ -258,10 +270,10 @@ function wellHtml() {
   const k = internalOf(p.url);
   if (k) {
     let sub = '';
-    if (k === 'newtab') { const d = new Date(); sub = d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' }) + ', 40 picks'; }
+    if (k === 'newtab') { sub = '331 references'; }
     if (k === 'library') sub = S.saves + (S.saves === 1 ? ' save' : ' saves');
     if (k === 'error') { try { sub = new URL(p.url).searchParams.get('url') || ''; } catch (e) {} }
-    return { cls: '', html: `<span class="wi">${icon(INTERNAL[k] ? INTERNAL[k][0] : 'info', 14)}</span><span class="host">${esc(INTERNAL[k] ? INTERNAL[k][1] : k)}</span><span class="trunc path">${esc(sub)}</span><kbd class="tag">${isMac ? '⌘K' : 'Ctrl+K'}</kbd>` };
+    return { cls: '', html: `<span class="wi">${icon(INTERNAL[k] ? INTERNAL[k][0] : 'info', 14)}</span><span class="host">${esc(INTERNAL[k] ? INTERNAL[k][1] : k)}</span><span class="trunc path">${esc(sub)}</span>${k === 'note' ? '' : `<kbd class="tag">${isMac ? '⌘L' : 'Ctrl+L'}</kbd>`}` };
   }
   let host = p.url, label = p.url;
   try {
@@ -269,7 +281,7 @@ function wellHtml() {
     host = u.hostname.replace(/^www\./, '');
     label = u.protocol === 'file:' ? decodeURI(u.pathname.split('/').pop() || 'file') : siteLabel(u.hostname);
   } catch (e) {}
-  return { cls: '', html: `<span class="wi">${icon(p.secure ? 'lock' : 'info', 14)}</span><span class="host" title="${esc(p.url)}">${esc(label || host)}</span>${p.zoom !== 100 ? `<span class="zoom">${p.zoom}%</span>` : ''}<kbd class="tag">${isMac ? '⌘K' : 'Ctrl+K'}</kbd>` };
+  return { cls: '', html: `<span class="wi">${icon(p.secure ? 'lock' : 'info', 14)}</span><span class="host" title="${esc(p.url)}">${esc(label || host)}</span>${p.zoom !== 100 ? `<span class="zoom">${p.zoom}%</span>` : ''}<kbd class="tag">${isMac ? '⌘L' : 'Ctrl+L'}</kbd>` };
 }
 
 function renderBar() {
@@ -288,6 +300,7 @@ function renderBar() {
     </div>
     <div class="wellwrap nodrag">
       <div class="well ${w.cls}" id="well" role="button" tabindex="0" aria-label="Address bar" data-act="${w.cls === 'flash' && S.rt.flash && S.rt.flash.pw ? 'noop' : 'address'}" style="${findOn ? 'display:none' : ''}">${w.html}</div>
+      ${S.extCount ? `<button class="ext-addr-btn ${pop === 'extMenu' ? 'on' : ''}" data-act="extMenu" data-tip="Extensions" title="Extensions" aria-label="Extensions" style="${findOn ? 'display:none' : ''}">${icon('puzzle', 16)}</button>` : ''}
       <div class="well find" id="findWell" style="${findOn ? '' : 'display:none'}"><span class="wi">${icon('search', 15)}</span><input id="findIn" placeholder="Find in page" aria-label="Find in page" spellcheck="false"><span class="cnt" id="findCnt"></span><button class="key" data-act="findPrev" title="Previous  ⇧⏎" aria-label="Previous match">${icon('back', 15)}</button><button class="key" data-act="findNext" title="Next  ⏎" aria-label="Next match">${icon('fwd', 15)}</button><button class="key" data-act="findStop" title="Done  esc" aria-label="Close find">${icon('x', 15)}</button></div>
       ${p.loading ? '<span class="loadline"></span>' : ''}
     </div>
@@ -301,9 +314,10 @@ function renderBar() {
       <div class="bar-group" aria-label="Browser destinations">
         <button class="libbtn ${internalOf(p.url) === 'library' ? 'on' : ''}" data-act="library" data-tip="Open Library" data-kbd="${isMac ? '⌘⇧O' : ''}" title="Library  ${isMac ? '⌘⇧O' : ''}">${icon('library', 16)}<span>Library</span></button>
         <div class="dock quiet" aria-label="Browser pages">
+          <button class="key ${soundEnabled() ? 'on' : 'muted'}" data-act="soundToggle" data-tip="${soundEnabled() ? 'Sound: On' : 'Sound: Off'}" title="${soundEnabled() ? 'Mute UI sounds' : 'Enable UI sounds'}" aria-label="${soundEnabled() ? 'Sound: On' : 'Sound: Off'}" aria-pressed="${soundEnabled()}">${icon(soundEnabled() ? 'volume' : 'volumeOff', 17)}</button>
           <button class="key ${internalOf(p.url) === 'downloads' ? 'on' : ''}" data-act="downloads" data-tip="Downloads" data-kbd="${isMac ? '⌥⌘L' : ''}" title="Downloads  ${isMac ? '⌥⌘L' : ''}" aria-label="Downloads">${icon('download', 18)}${S.rt.downloads ? '<span class="badge"></span>' : ''}</button>
           <button class="key ${internalOf(p.url) === 'settings' ? 'on' : ''}" data-act="settings" data-tip="Extensions & Settings" data-kbd="${isMac ? '⌘,' : ''}" title="Extensions & Settings  ${isMac ? '⌘,' : ''}" aria-label="Extensions & Settings">${icon('gear', 18)}</button>
-          <button class="key ${pop === 'moreMenu' ? 'on' : ''}" data-act="moreMenu" data-tip="Zoom, Help & More" title="Zoom, Help & More" aria-label="Zoom, Help & More">${icon('more', 18)}</button>
+          <button class="key ${pop === 'moreMenu' ? 'on' : ''}" data-act="moreMenu" data-tip="Appearance & More" title="Appearance & More" aria-label="Appearance & More">${icon('more', 18)}</button>
         </div>
       </div>
     </div>
@@ -385,8 +399,8 @@ function renderPanel() {
   if (mode === 'aura') {
     const cur = (S.tabs || []).find(x => x.id === S.activeId) || {};
     const pageTitle = (a && a.title) || cur.title || p.title || 'Current page';
-    const analysingBadge = (sm) => `<span class="aura-planet${sm ? ' sm' : ''}" aria-hidden="true">${icon('sparkles', sm ? 12 : 15)}</span>`;
-    const thinkingBadge = () => `<span class="aura-think sm" aria-hidden="true">${icon('sparkles', 13)}</span>`;
+    const analysingBadge = (sm) => `<span class="aura-planet${sm ? ' sm' : ''}" aria-hidden="true">${icon('planet', sm ? 13 : 16)}</span>`;
+    const thinkingBadge = () => `<span class="aura-think sm" aria-hidden="true">${icon('planet', 14)}</span>`;
 
     const ctxSummary = [
       look && look.faces && look.faces[0] ? look.faces[0].family : '',
@@ -427,6 +441,7 @@ function renderPanel() {
           <div class="aura-md">${renderMd(m.text)}</div>
           <div class="aura-mactions">
             <button class="aura-mbtn" data-act="auraCopy" data-idx="${idx}">${icon('copy', 11)}Copy</button>
+            <button class="aura-mbtn" data-act="auraSaveNote" data-idx="${idx}">${icon('pen', 11)}Save as note</button>
             ${isLast ? `<button class="aura-mbtn" data-act="auraRetry">Retry</button>` : ''}
           </div>
         </div>`;
@@ -445,7 +460,10 @@ function renderPanel() {
         <input id="auraIn" placeholder="Ask a follow-up about this page…" aria-label="Ask Aura about this page" autocomplete="off" spellcheck="false">
         <div class="aura-comp-foot">
           <span class="aura-comp-ctx">@ Page</span>
-          <button type="submit">Ask ⏎</button>
+          <div class="aura-comp-right">
+            <button type="button" class="aura-mic${auraMicActive ? ' rec' : auraMicBusy ? ' busy' : ''}" id="auraMicBtn" data-act="auraMic" title="${auraMicActive ? 'Stop listening' : 'Speak your question'}" aria-label="Voice input">${auraMicActive ? '<span class="aura-wave"><i></i><i></i><i></i></span>' : icon('mic', 13)}</button>
+            <button type="submit">Ask ⏎</button>
+          </div>
         </div>
       </form>`);
     const th = $('#panel .aura-thread');
@@ -549,7 +567,7 @@ function renderPanel() {
         ${faces || '<span class="fempty">No text in area</span>'}
       </div>
     </div>
-    <div class="act">${p.savedLook ? `<button class="btn pri" data-act="library">${icon('check', 15)}Saved to Library</button>` : `<button class="btn pri" data-act="save" data-kind="website">${icon('camera', 15)}Save Website</button>`}<button class="btn" data-act="copyCss">Copy CSS tokens</button></div>`);
+    <div class="act">${p.savedLook ? `<button class="btn pri" data-act="library">${icon('check', 15)}Saved to Library</button>` : `<button class="btn pri" data-act="save" data-kind="website">${icon('camera', 15)}Save website</button>`}<button class="btn" data-act="copyCss">Copy CSS tokens</button></div>`);
 }
 
 // ---------- layout ----------
@@ -557,11 +575,23 @@ function layout() {
   const f = S.frame;
   const ui = S.ui;
   const isReveal = ui.sidebar === 'hidden' && !!(S.rt.revealSide || S.rt.hidingReveal) && ui.toolbar === false;
-  document.documentElement.classList.toggle('reveal-live', !!(isReveal || (S.rt && S.rt.overlay)));
+  const isRightReveal = !!(S.rt && (S.rt.revealRight || S.rt.rightAddOpen || S.rt.hidingRight));
+  document.documentElement.classList.toggle('reveal-live', !!(isReveal || isRightReveal || (S.rt && S.rt.overlay)));
+  const ra = $('#rightAdd');
+  if (ra) {
+    ra.classList.toggle('reveal', !!(S.rt && (S.rt.revealRight || S.rt.rightAddOpen)));
+    ra.classList.toggle('open', !!(S.rt && S.rt.rightAddOpen));
+    const pIc = $('#raPlusIc');
+    if (pIc && !pIc.innerHTML) pIc.innerHTML = icon('plus', 14);
+    const wIc = $('#raWebIc');
+    if (wIc && !wIc.innerHTML) wIc.innerHTML = icon('globe', 16);
+    const nIc = $('#raNoteIc');
+    if (nIc && !nIc.innerHTML) nIc.innerHTML = icon('pen', 16);
+  }
   const sideShown = ui.sidebar === 'full' || (ui.sidebar === 'hidden' && !!S.rt.revealSide);
   $('#side').classList.toggle('off', !sideShown);
   $('#side').classList.toggle('reveal', isReveal);
-  $('#side').style.width = (ui.sidebar === 'full' && f.sideW) ? (f.sideW + 'px') : '';
+  $('#side').style.width = (!isReveal && sideShown && f.sideW) ? (f.sideW + 'px') : '';
   $('#strip').classList.toggle('off', ui.sidebar !== 'icons');
   const barShown = f.barH > 0;
   const bar = $('#bar');
@@ -610,6 +640,7 @@ function render(s) {
     if (div) div.classList.remove('drag');
   }
   applyTheme(S.theme);
+  if (S && S.settings && S.settings.sound) applySoundCfg(S.settings.sound, false);
   renderSide();
   if (S.ui.sidebar === 'icons') renderStrip();
   renderBar();
@@ -640,9 +671,10 @@ async function openPop(id) {
   if (id === 'nmenu') renderNMenu();
   if (id === 'inspoMenu') renderInspoMenu();
   if (id === 'moreMenu') renderMoreMenu();
+  if (id === 'extMenu') await renderExtMenu();
   if (id === 'spaceEd') renderSpaceEd();
   const el = document.getElementById(id);
-  const sideOpenW = (S.ui.sidebar === 'hidden' && S.rt && S.rt.revealSide) ? 294 : 262;
+  const sideOpenW = (S.ui.sidebar === 'hidden' && S.rt && S.rt.revealSide) ? 298 : 286;
   if (id === 'nmenu' || id === 'spaceEd') {
     if (S.ui.sidebar === 'icons') {
       Object.assign(el.style, { left: '64px', bottom: '12px', right: 'auto', top: 'auto' });
@@ -650,6 +682,19 @@ async function openPop(id) {
       Object.assign(el.style, { left: '16px', bottom: '16px', right: 'auto', top: 'auto' });
     } else {
       Object.assign(el.style, { left: sideOpenW + 'px', bottom: '12px', right: 'auto', top: 'auto' });
+    }
+  }
+  if (id === 'extMenu') {
+    if (S && S.ui && S.ui.toolbar === false) {
+      const sideX = (S.ui.sidebar === 'hidden' && !(S.rt && S.rt.revealSide))
+        ? 16
+        : (S.ui.sidebar === 'icons' ? 64 : sideOpenW);
+      Object.assign(el.style, { left: sideX + 'px', top: '48px', right: 'auto', bottom: 'auto' });
+    } else {
+      const well = $('#well');
+      const r = well ? well.getBoundingClientRect() : null;
+      const left = r ? Math.max(12, Math.min(window.innerWidth - 272, r.right - 220)) : window.innerWidth - 272;
+      Object.assign(el.style, { left: left + 'px', top: ((S && S.frame && S.frame.barH) || 46) + 'px', right: 'auto', bottom: 'auto' });
     }
   }
   if (id === 'moreMenu') {
@@ -685,7 +730,7 @@ async function openPop(id) {
   }
   if (id === 'inspoMenu') { const b = el.querySelector('.orbit-rand-btn'); if (b) b.focus(); }
 }
-function hidePop() { if (pop) document.getElementById(pop).classList.remove('on'); }
+function hidePop() { if (pop) document.getElementById(pop).classList.remove('on'); hideStripSub(); restoreStripTitle(); }
 function closePop(keepOverlay) {
   if (!pop) return;
   hidePop();
@@ -782,7 +827,7 @@ function renderNMenu() {
 const INSPO_SITES = [
   { name: 'Muzli', tag: 'Visuals & Feed', url: 'https://me.muz.li/', logo: 'https://me.muz.li/icon.png?v=12' },
   { name: 'Designer Daily', tag: 'Daily Briefing', url: 'https://app.designerdailyreport.com/', logo: 'https://app.designerdailyreport.com/favicon.png' },
-  { name: 'Sidebar', tag: 'Design Articles', url: 'https://sidebar.io/', logo: 'https://sidebar.io/img/sidebar_favicon.svg' },
+  { name: 'Sidebar', tag: 'Design Articles', url: 'https://sidebar.io/', logo: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23F36C3D'/%3E%3Crect x='8' y='9' width='16' height='3' rx='1.5' fill='%23FFFFFF'/%3E%3Crect x='8' y='14.5' width='12' height='3' rx='1.5' fill='%23FFFFFF'/%3E%3Crect x='8' y='20' width='16' height='3' rx='1.5' fill='%23FFFFFF'/%3E%3C/svg%3E" },
   { name: 'The FWA', tag: 'Cutting-Edge Web', url: 'https://thefwa.com/', logo: 'https://thefwa.com/favicon.svg' },
   { name: 'Awwwards', tag: 'Site of the Day', url: 'https://www.awwwards.com/', logo: 'https://www.awwwards.com/apple-touch-icon.png' },
   { name: 'Seesaw', tag: 'Curated Sites', url: 'https://www.seesaw.website/', logo: 'https://www.seesaw.website/favicon.ico' },
@@ -795,22 +840,26 @@ const INSPO_SITES = [
   { name: 'Fontshare', tag: 'Free Typefaces', url: 'https://www.fontshare.com/', logo: 'https://www.fontshare.com/static/favicon.png' }
 ];
 function renderInspoMenu() {
-  const radius = 208;
-  const ringTiles = INSPO_SITES.map((s, i) => {
-    const angle = (i / INSPO_SITES.length) * Math.PI * 2 - Math.PI / 2;
-    const tx = Math.round(Math.cos(angle) * radius) + 'px';
-    const ty = Math.round(Math.sin(angle) * radius) + 'px';
-    return `<button type="button" class="orbit-bub" data-act="openUrl" data-url="${esc(s.url)}" data-name="${esc(s.name)}" style="--tx:${tx};--ty:${ty}" aria-label="${esc(s.name)} — ${esc(s.tag)}"><span class="orbit-bub-in"><img src="${esc(s.logo)}" alt="${esc(s.name)}" width="32" height="32"${s.lightBg ? ' class="on-light"' : ''}></span></button>`;
-  }).join('');
-  $('#inspoMenu').innerHTML = `<div class="inspo-modal">
-    <div class="orbit-stage">
-      <div class="orbit-center-copy">
-        <button type="button" class="orbit-rand-btn" data-act="inspoRandom">Pick randomly</button>
-      </div>
-      <div class="orbit-ring-wrap">${ringTiles}</div>
-    </div>
+  const src = (location.protocol === 'http:' || location.protocol === 'https:')
+    ? '/pages/inspire-grid.html'
+    : 'aura://daily/inspire-grid.html';
+  $('#inspoMenu').innerHTML = `<div class="inspo-modal" style="width:min(960px,92vw);height:min(580px,82vh);padding:10px 22px 12px;overflow:hidden;border-radius:16px;background:var(--body);border:1px solid var(--line);box-sizing:border-box;">
+    <iframe src="${src}" title="Curated references" style="width:100%;height:100%;border:none;display:block;background:transparent;"></iframe>
   </div>`;
 }
+async function renderExtMenu() {
+  const el = $('#extMenu');
+  const list = (await act('extPopups')) || [];
+  if (!list.length) {
+    el.innerHTML = `<div class="ext-empty">No loaded extensions.</div><hr><button class="mrow simple" data-act="settings"><span class="ic">${icon('gear', 16)}</span><span><b>Manage extensions…</b></span></button>`;
+    return;
+  }
+  el.innerHTML = list.map((x) => {
+    const ic = x.icon ? `<img class="ext-ico" src="${esc(x.icon)}" alt="">` : icon('puzzle', 16);
+    return `<button class="mrow simple" data-act="extOpen" data-id="${esc(x.id)}" ${x.popup ? '' : 'disabled'}><span class="ic">${ic}</span><span class="trunc"><b>${esc(x.name)}</b></span></button>`;
+  }).join('') + `<hr><button class="mrow simple" data-act="settings"><span class="ic">${icon('gear', 16)}</span><span><b>Manage extensions…</b></span></button>`;
+}
+
 function renderMoreMenu() {
   const ts = (S && S.ui && S.ui.textSize) || 'sleek';
   const curTheme = (S && S.ui && S.ui.theme) || 'system';
@@ -821,10 +870,10 @@ function renderMoreMenu() {
   const tsBtn = (v, label) => `<button class="zopt ${ts === v ? 'on' : ''}" data-act="textSize" data-v="${v}">${label}</button>`;
   const thBtn = (v, label, ic) => `<button class="zopt ${curTheme === v ? 'on' : ''}" data-act="themeMode" data-v="${v}">${ic ? icon(ic, 11) : ''}${label}</button>`;
   $('#moreMenu').innerHTML = `<div class="zoom-row"><span class="ic">${icon('type', 15)}</span><b>Text size</b>
-    <div class="zoom-ctrls">${tsBtn('sleek', 'Sleek')}${tsBtn('normal', 'Normal')}${tsBtn('large', 'Bumped Up')}</div></div>
+    <div class="zoom-ctrls">${tsBtn('sleek', 'Compact')}${tsBtn('normal', 'Default')}${tsBtn('large', 'Large')}</div></div>
     <div class="zoom-row"><span class="ic">${icon(resolvedMode === 'light' ? 'sun' : 'moon', 15)}</span><b>Theme</b>
     <div class="zoom-ctrls">${thBtn('light', 'Light', 'sun')}${thBtn('dark', 'Dark', 'moon')}${thBtn('system', 'Auto', '')}</div></div><hr>` +
-    r('toggleToolbar', 'sidebar', noBar ? 'Show Top Toolbar' : 'Hide Top Toolbar', isMac ? '⌥⌘B' : 'Alt+Ctrl+B') +
+    r('toggleToolbar', 'sidebar', noBar ? 'Toolbar: Sticky' : 'Toolbar: Hidden', isMac ? '⌥⌘B' : 'Alt+Ctrl+B') +
     r('findOpen', 'search', 'Find in page…', isMac ? '⌘F' : 'Ctrl+F') +
     r('print', 'camera', 'Print…', isMac ? '⌘P' : 'Ctrl+P') +
     r('devtools', 'code', 'Developer Tools', isMac ? '⌥⌘I' : 'F12');
@@ -940,6 +989,17 @@ document.addEventListener('click', (e) => {
   switch (a) {
     case 'activate': act('activate', { id }); break;
     case 'close': act('close', { id }); break;
+    case 'stpPin': hideStripSub(); closePop(); act('move', { id, to: { where: b.dataset.where === 'pins' ? 'today' : 'pins' } }); break;
+    case 'stpFolderMenu': showStripSub('folder', id, b); break;
+    case 'stpSpaceMenu': showStripSub('space', id, b); break;
+    case 'stpFolder': hideStripSub(); closePop(); act('move', { id, to: { where: 'folder', folderId: b.dataset.folder } }); break;
+    case 'stpNewFolder': hideStripSub(); closePop(); act('moveToNewFolder', { id }); break;
+    case 'stpSpace': hideStripSub(); closePop(); act('moveToSpace', { id, spaceId: b.dataset.space }); break;
+    case 'stpCopy': hideStripSub(); closePop(); act('copy', { text: b.dataset.url || '' }); break;
+    case 'stpDup': hideStripSub(); closePop(); act('newTab', { url: b.dataset.url || '', after: id }); break;
+    case 'stpSplit': hideStripSub(); closePop(); act('splitOpen', { id }); break;
+    case 'stpClose': hideStripSub(); closePop(); act('close', { id }); break;
+    case 'stpCloseBelow': hideStripSub(); closePop(); act('closeBelow', { id }); break;
     case 'sleep': act('tabMenu', { id }); break;
     case 'newtab': act('newTab', {}); break;
     case 'space': act('space', { id }); break;
@@ -1006,6 +1066,13 @@ document.addEventListener('click', (e) => {
     case 'findOpen': closePop(); act('findOpen'); break;
     case 'devtools': closePop(); act('devtools'); break;
     case 'toggleToolbar': act('ui', { toolbar: S.ui.toolbar === false }); closePop(); break;
+    case 'soundToggle': {
+      setSoundEnabled(!soundEnabled());
+      renderBar();
+      renderSide();
+      renderStrip();
+      break;
+    }
     case 'back': act('back'); break;
     case 'forward': act('forward'); break;
     case 'reload': act('reload'); break;
@@ -1022,6 +1089,8 @@ document.addEventListener('click', (e) => {
     case 'auraPrompt': act('auraFarm', { question: b.dataset.q || '' }); break;
     case 'auraClear': act('auraClear'); break;
     case 'auraRetry': act('auraRetry'); break;
+    case 'auraSaveNote': act('auraSaveNote', { idx: Number(b.dataset.idx) }); break;
+    case 'auraMic': toggleAuraMic(); break;
     case 'auraCopy': {
       const m = S.rt && S.rt.aura && Array.isArray(S.rt.aura.messages) && S.rt.aura.messages[Number(b.dataset.idx)];
       if (m && m.text) {
@@ -1034,6 +1103,10 @@ document.addEventListener('click', (e) => {
     }
     case 'auraSel': if (S.rt.aura && S.rt.aura.text) act('auraSelection', { action: b.dataset.sact, text: S.rt.aura.text }); break;
     case 'splitToggle': act('splitToggle'); break;
+    case 'rightAddToggle': act('rightAddToggle'); break;
+    case 'rightAddClose': act('rightAddClose'); break;
+    case 'splitAddNote': act('splitAddNote'); break;
+    case 'splitAddWebpage': act('splitAddWebpage'); break;
     case 'pickElement':
       b.blur();
       if (S.rt && (S.rt.picking || S.rt.pickedCode)) act('clearPicked');
@@ -1052,6 +1125,8 @@ document.addEventListener('click', (e) => {
     case 'saveMenu': openPop('saveMenu'); break;
     case 'cycleSidebar': cycleSidebar(); break;
     case 'nmenu': openPop('nmenu'); break;
+    case 'extMenu': openPop('extMenu'); break;
+    case 'extOpen': { const extId = b.dataset.id; hidePop(); pop = null; syncShade(); act('overlay', { on: false }).then(() => act('extOpen', { id: extId })); break; }
     case 'run': runAction(b.dataset.action); break;
     case 'copy': act('copy', { text: b.dataset.text }); { const s = document.createElement('small'); s.textContent = 'Copied'; b.querySelector('small') || b.appendChild(s); setTimeout(() => s.remove(), 1200); } break;
     case 'copyCss': act('copyCss'); break;
@@ -1249,6 +1324,142 @@ $('#bar').addEventListener('mouseout', (e) => {
 });
 $('#bar').addEventListener('mousedown', hideBarTip);
 
+// Voice dictation for Aura Farming composer:
+// Streams live text into #auraIn via Web Speech API when available,
+// falling back seamlessly to MediaRecorder -> fast Gemini Flash-Lite.
+let auraMicRec = null;
+let auraSpeechRec = null;
+let auraMicActive = false;
+let auraMicBusy = false;
+let auraMicChunks = [];
+let auraMicStream = null;
+
+function syncAuraMicUi() {
+  const btn = $('#auraMicBtn');
+  if (btn) {
+    btn.classList.toggle('rec', !!auraMicActive);
+    btn.classList.toggle('busy', !!auraMicBusy);
+    btn.title = auraMicActive ? 'Stop listening' : auraMicBusy ? 'Transcribing…' : 'Speak your question';
+    btn.innerHTML = auraMicActive ? '<span class="aura-wave"><i></i><i></i><i></i></span>' : icon('mic', 13);
+  }
+}
+
+function stopAuraMicStreams() {
+  if (auraMicStream) {
+    auraMicStream.getTracks().forEach(t => t.stop());
+    auraMicStream = null;
+  }
+}
+
+async function startGeminiMicFallback() {
+  try {
+    auraMicStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : (MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '');
+    const rec = mimeType ? new MediaRecorder(auraMicStream, { mimeType }) : new MediaRecorder(auraMicStream);
+    auraMicChunks = [];
+    rec.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) auraMicChunks.push(ev.data); };
+    rec.onstop = async () => {
+      const usedMime = rec.mimeType || 'audio/webm';
+      auraMicRec = null;
+      auraMicActive = false;
+      stopAuraMicStreams();
+      syncAuraMicUi();
+      const blob = new Blob(auraMicChunks, { type: usedMime });
+      auraMicChunks = [];
+      if (!blob.size) return;
+      auraMicBusy = true;
+      syncAuraMicUi();
+      try {
+        const buf = await blob.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        let bin = '';
+        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        const res = await act('auraTranscribe', { audioBase64: btoa(bin), mimeType: usedMime });
+        const inp = $('#auraIn');
+        if (res && res.ok && res.text && inp) {
+          inp.value = (inp.value ? inp.value.trim() + ' ' : '') + res.text.trim();
+          inp.focus();
+        }
+      } catch (_) {}
+      finally {
+        auraMicBusy = false;
+        syncAuraMicUi();
+      }
+    };
+    auraMicRec = rec;
+    auraMicActive = true;
+    rec.start();
+    syncAuraMicUi();
+  } catch (_) {
+    auraMicRec = null;
+    auraMicActive = false;
+    stopAuraMicStreams();
+    syncAuraMicUi();
+  }
+}
+
+async function toggleAuraMic() {
+  if (auraMicBusy) return;
+  if (auraSpeechRec) {
+    try { auraSpeechRec.stop(); } catch (_) {}
+    auraSpeechRec = null;
+    auraMicActive = false;
+    syncAuraMicUi();
+    return;
+  }
+  if (auraMicRec) {
+    try { auraMicRec.stop(); } catch (_) {}
+    return;
+  }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (SR) {
+    try {
+      const inp = $('#auraIn');
+      const baseText = (inp && inp.value) ? inp.value.trim() : '';
+      let finalText = '';
+      const sr = new SR();
+      sr.continuous = true;
+      sr.interimResults = true;
+      sr.lang = navigator.language || 'en-US';
+      sr.onresult = (ev) => {
+        let interim = '';
+        for (let i = ev.resultIndex; i < ev.results.length; i++) {
+          const piece = ev.results[i][0] && ev.results[i][0].transcript ? ev.results[i][0].transcript : '';
+          if (ev.results[i].isFinal) finalText += piece;
+          else interim += piece;
+        }
+        const curInp = $('#auraIn');
+        if (curInp) {
+          const spoken = (finalText + interim).trim();
+          curInp.value = baseText ? (spoken ? baseText + ' ' + spoken : baseText) : spoken;
+        }
+      };
+      sr.onerror = (ev) => {
+        auraSpeechRec = null;
+        auraMicActive = false;
+        syncAuraMicUi();
+        if (ev && (ev.error === 'network' || ev.error === 'service-not-allowed' || ev.error === 'not-allowed')) {
+          startGeminiMicFallback();
+        }
+      };
+      sr.onend = () => {
+        auraSpeechRec = null;
+        auraMicActive = false;
+        syncAuraMicUi();
+      };
+      auraSpeechRec = sr;
+      auraMicActive = true;
+      syncAuraMicUi();
+      sr.start();
+      return;
+    } catch (_) {
+      auraSpeechRec = null;
+      auraMicActive = false;
+    }
+  }
+  await startGeminiMicFallback();
+}
+
 document.addEventListener('submit', (e) => {
   if (e.target && e.target.id === 'auraForm') {
     e.preventDefault();
@@ -1303,5 +1514,503 @@ if (sideResizer) {
 }
 window.addEventListener('mouseup', () => { stopSplitDrag(); stopSideDrag(); });
 window.addEventListener('blur', () => { stopSplitDrag(); stopSideDrag(); });
+
+// ---------- Collapsed sidebar 1.5-second hover tab actions popover ----------
+let stripHoverTimer = null;
+let stripHideTimer = null;
+let stripHoverId = null;
+
+function findTabInState(id) {
+  if (!S || !id) return null;
+  const pi = (S.pins || []).findIndex(x => x.id === id);
+  if (pi >= 0) return { item: S.pins[pi], where: 'pins', index: pi, list: S.pins };
+  for (const f of (S.folders || [])) {
+    const fi = (f.items || []).findIndex(x => x.id === id);
+    if (fi >= 0) return { item: f.items[fi], where: 'folder', folderId: f.id, index: fi, list: f.items };
+  }
+  const ti = (S.today || []).findIndex(x => x.id === id);
+  if (ti >= 0) return { item: S.today[ti], where: 'today', index: ti, list: S.today };
+  return null;
+}
+
+let stripTitledBtn = null;
+function restoreStripTitle() {
+  if (stripTitledBtn && stripTitledBtn.dataset.savedTitle !== undefined) {
+    stripTitledBtn.setAttribute('title', stripTitledBtn.dataset.savedTitle);
+    delete stripTitledBtn.dataset.savedTitle;
+  }
+  stripTitledBtn = null;
+}
+
+function hideStripSub() {
+  const sub = $('#stripTabSub');
+  if (sub) sub.classList.remove('on');
+  document.querySelectorAll('#stripTabPop .mrow.sub-open').forEach(x => x.classList.remove('sub-open'));
+}
+
+function showStripSub(kind, id, triggerEl) {
+  const sub = $('#stripTabSub');
+  const main = $('#stripTabPop');
+  if (!sub || !main || !triggerEl) return;
+  const row = (actName, ic, label, attrs = '') =>
+    `<button class="mrow simple" data-act="${actName}" data-id="${esc(id)}" ${attrs}><span class="ic">${icon(ic, 15)}</span><span class="trunc"><b>${esc(label)}</b></span></button>`;
+  let h = '';
+  if (kind === 'folder') {
+    const folders = S.folders || [];
+    h = folders.map(f => row('stpFolder', 'folder', f.name, `data-folder="${esc(f.id)}"`)).join('');
+    if (folders.length) h += `<hr>`;
+    h += row('stpNewFolder', 'plus', 'New folder…');
+  } else if (kind === 'space') {
+    const otherSpaces = (S.spaces || []).filter(sp => sp.id !== S.active);
+    h = otherSpaces.map(sp => row('stpSpace', sp.icon || 'star', sp.name, `data-space="${esc(sp.id)}"`)).join('');
+  }
+  if (!h) { hideStripSub(); return; }
+  sub.innerHTML = h;
+  document.querySelectorAll('#stripTabPop .mrow.sub-open').forEach(x => x.classList.remove('sub-open'));
+  triggerEl.classList.add('sub-open');
+  const mr = main.getBoundingClientRect();
+  const tr = triggerEl.getBoundingClientRect();
+  const left = Math.min(window.innerWidth - 208, mr.right + 4);
+  Object.assign(sub.style, { left: left + 'px', top: '0px', right: 'auto', bottom: 'auto' });
+  sub.classList.add('on');
+  const subH = sub.getBoundingClientRect().height || 120;
+  const top = Math.max(10, Math.min(window.innerHeight - subH - 12, tr.top - 4));
+  sub.style.top = top + 'px';
+}
+
+function renderStripTabPop(id, anchorEl) {
+  const loc = findTabInState(id);
+  const el = $('#stripTabPop');
+  if (!loc || !el || !anchorEl) return false;
+  hideStripSub();
+  const it = loc.item;
+  const isSys = /^aura:/i.test(it.url || '');
+  let host = it.url || '';
+  try { const u = new URL(it.url); host = u.protocol === 'aura:' ? u.hostname : u.hostname.replace(/^www\./, ''); } catch (_) {}
+  const otherSpaces = (S.spaces || []).filter(sp => sp.id !== S.active);
+  const hasBelow = loc.where === 'today' && loc.index < loc.list.length - 1;
+  const isCurrent = S.page && S.page.id === id;
+  const row = (actName, ic, label, attrs = '', cls = '', sub = false) =>
+    `<button class="mrow simple ${sub ? 'has-sub' : ''} ${cls}" data-act="${actName}" data-id="${esc(id)}" ${attrs}><span class="ic">${icon(ic, 15)}</span><span><b>${esc(label)}</b></span>${sub ? `<span class="sub-chv">${icon('chevr', 13)}</span>` : ''}</button>`;
+  let h = `<div class="stp-head"><b class="trunc">${esc(titleOf(it))}</b><span class="trunc">${esc(host)}</span></div>`;
+  if (isSys) {
+    h += row('stpPin', 'pin', loc.where === 'pins' ? 'Unpin tab' : 'Pin tab', `data-where="${loc.where}"`);
+    h += row('stpSplit', 'split', 'Open in Split View', isCurrent ? 'disabled' : '');
+    h += `<hr>`;
+    h += row('stpClose', 'x', loc.where === 'today' ? 'Remove tab' : 'Remove tab', '', 'danger');
+  } else {
+    h += row('stpPin', 'pin', loc.where === 'pins' ? 'Unpin tab' : 'Pin tab', `data-where="${loc.where}"`);
+    h += row('stpFolderMenu', 'folder', 'Move to folder', `data-sub="folder"`, '', true);
+    if (otherSpaces.length) {
+      h += row('stpSpaceMenu', 'compass', 'Move to Space', `data-sub="space"`, '', true);
+    }
+    h += `<hr>`;
+    h += row('stpCopy', 'copy', 'Copy address', `data-url="${esc(it.url || '')}"`);
+    h += row('stpDup', 'plus', 'Duplicate', `data-url="${esc(it.url || '')}"`);
+    h += row('stpSplit', 'split', 'Open in Split View', isCurrent ? 'disabled' : '');
+    h += `<hr>`;
+    h += row('stpClose', 'x', loc.where === 'today' ? 'Close tab' : 'Remove tab', '', 'danger');
+    if (hasBelow) h += row('stpCloseBelow', 'x', 'Close tabs below', '', 'danger');
+  }
+  el.innerHTML = h;
+  const r = anchorEl.getBoundingClientRect();
+  Object.assign(el.style, { left: '66px', top: '0px', right: 'auto', bottom: 'auto' });
+  el.classList.add('on');
+  const popH = el.getBoundingClientRect().height || 260;
+  const top = Math.max(10, Math.min(window.innerHeight - popH - 12, r.top - 4));
+  el.style.top = top + 'px';
+  return true;
+}
+
+function clearStripTimers() {
+  clearTimeout(stripHoverTimer); stripHoverTimer = null;
+  clearTimeout(stripHideTimer); stripHideTimer = null;
+}
+
+function scheduleCloseStripPop() {
+  clearTimeout(stripHideTimer);
+  stripHideTimer = setTimeout(() => {
+    hideStripSub();
+    if (pop === 'stripTabPop') closePop();
+    stripHoverId = null;
+  }, 240);
+}
+
+const stripEl = $('#strip');
+const stripPopEl = $('#stripTabPop');
+const stripSubEl = $('#stripTabSub');
+if (stripEl && stripPopEl && stripSubEl) {
+  const insideStripPop = (node) => node && (stripEl.contains(node) || stripPopEl.contains(node) || stripSubEl.contains(node));
+  stripEl.addEventListener('pointerover', (e) => {
+    if (!S || !S.ui || S.ui.sidebar !== 'icons') return;
+    const btn = e.target.closest('.tkey[data-id]');
+    if (!btn) return;
+    const id = btn.dataset.id;
+    clearTimeout(stripHideTimer);
+    if (pop === 'stripTabPop' && stripHoverId === id) return;
+    clearTimeout(stripHoverTimer);
+    stripHoverId = id;
+    stripHoverTimer = setTimeout(async () => {
+      if (!S || !S.ui || S.ui.sidebar !== 'icons' || stripHoverId !== id) return;
+      restoreStripTitle();
+      if (btn.hasAttribute('title')) {
+        btn.dataset.savedTitle = btn.getAttribute('title');
+        btn.removeAttribute('title');
+        stripTitledBtn = btn;
+      }
+      if (renderStripTabPop(id, btn)) {
+        await openPop('stripTabPop');
+      } else {
+        restoreStripTitle();
+      }
+    }, 1500);
+  });
+  stripEl.addEventListener('pointerout', (e) => {
+    if (insideStripPop(e.relatedTarget)) return;
+    clearTimeout(stripHoverTimer);
+    if (pop === 'stripTabPop') scheduleCloseStripPop();
+    else { stripHoverId = null; restoreStripTitle(); }
+  });
+  stripPopEl.addEventListener('pointerover', (e) => {
+    clearTimeout(stripHideTimer);
+    const subBtn = e.target.closest('[data-sub]');
+    if (subBtn) {
+      showStripSub(subBtn.dataset.sub, subBtn.dataset.id, subBtn);
+    } else if (e.target.closest('.mrow')) {
+      hideStripSub();
+    }
+  });
+  stripPopEl.addEventListener('pointerleave', (e) => {
+    if (insideStripPop(e.relatedTarget)) return;
+    scheduleCloseStripPop();
+  });
+  stripSubEl.addEventListener('pointerenter', () => { clearTimeout(stripHideTimer); });
+  stripSubEl.addEventListener('pointerleave', (e) => {
+    if (insideStripPop(e.relatedTarget)) return;
+    scheduleCloseStripPop();
+  });
+}
+
+const sideListEl = document.getElementById('side');
+if (sideListEl && stripPopEl && stripSubEl) {
+  const insideFullPop = (node) => node && (sideListEl.contains(node) || stripPopEl.contains(node) || stripSubEl.contains(node));
+  sideListEl.addEventListener('pointerover', (e) => {
+    if (!S || !S.ui || S.ui.sidebar === 'icons') return;
+    const rowEl = e.target.closest('.row[data-id], .pin[data-id]');
+    if (!rowEl) return;
+    const id = rowEl.dataset.id;
+    clearTimeout(stripHideTimer);
+    if (pop === 'stripTabPop' && stripHoverId === id) return;
+    clearTimeout(stripHoverTimer);
+    stripHoverId = id;
+    stripHoverTimer = setTimeout(async () => {
+      if (!S || !S.ui || S.ui.sidebar === 'icons' || stripHoverId !== id) return;
+      if (renderStripTabPop(id, rowEl)) {
+        const sr = sideListEl.getBoundingClientRect();
+        if (sr && sr.right > 60) {
+          stripPopEl.style.left = Math.round(sr.right + 6) + 'px';
+        }
+        await openPop('stripTabPop');
+      }
+    }, 850);
+  });
+  sideListEl.addEventListener('pointerout', (e) => {
+    if (insideFullPop(e.relatedTarget)) return;
+    clearTimeout(stripHoverTimer);
+    if (pop === 'stripTabPop') scheduleCloseStripPop();
+    else stripHoverId = null;
+  });
+}
+
+// ---------- Subtle customizable UI sound (sidebar, toolbar & system menus) ----------
+// Synthesizes warm, low-sharpness 16-bit PCM WAV presets (soft default at 50% volume)
+// synced over main-process IPC so toolbar, sidebar, Settings, and Daily always agree.
+const SOUND_CFG_KEY = 'aura_sound_cfg_v1';
+const DEFAULT_SOUND_CFG = { enabled: true, volume: 0.5, clickStyle: 'soft', hoverStyle: 'soft' };
+let _soundCtx = null;
+let _soundCfg = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SOUND_CFG_KEY) || 'null');
+    if (saved && typeof saved === 'object') {
+      return Object.assign({}, DEFAULT_SOUND_CFG, saved, {
+        enabled: saved.enabled !== false,
+        volume: Math.max(0, Math.min(1, Number.isFinite(Number(saved.volume)) ? Number(saved.volume) : 0.5))
+      });
+    }
+    if (localStorage.getItem('aura_sound_v3') === '0') return Object.assign({}, DEFAULT_SOUND_CFG, { enabled: false });
+  } catch (_) {}
+  return Object.assign({}, DEFAULT_SOUND_CFG);
+})();
+let _lastHoverEl = null;
+let _lastTickAt = 0;
+
+function _makeWavDataUri(samples, sampleRate) {
+  const numSamples = samples.length;
+  const buf = new ArrayBuffer(44 + numSamples * 2);
+  const v = new DataView(buf);
+  const str = (off, s) => { for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i)); };
+  str(0, 'RIFF'); v.setUint32(4, 36 + numSamples * 2, true);
+  str(8, 'WAVE'); str(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, sampleRate, true); v.setUint32(28, sampleRate * 2, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  str(36, 'data'); v.setUint32(40, numSamples * 2, true);
+  for (let i = 0; i < numSamples; i++) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    v.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+  }
+  const bytes = new Uint8Array(buf);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return 'data:audio/wav;base64,' + btoa(bin);
+}
+
+// Warm low-sharpness Click presets (soft default — zero piercing transients)
+function _synthClickStyle(style) {
+  const sr = 44100;
+  if (style === 'wood') {
+    const len = Math.floor(sr * 0.062);
+    const out = new Float32Array(len);
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+      const env = Math.min(1, t / 0.003) * Math.exp(-t / 0.018);
+      const s = Math.sin(2 * Math.PI * 305 * t) * 0.55 + Math.sin(2 * Math.PI * 610 * t) * 0.14 * Math.exp(-t / 0.009);
+      lp += (s * env - lp) * 0.34;
+      out[i] = lp * 0.65;
+    }
+    return _makeWavDataUri(out, sr);
+  }
+  if (style === 'crisp') {
+    const len = Math.floor(sr * 0.04);
+    const out = new Float32Array(len);
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+      const env = Math.min(1, t / 0.0018) * Math.exp(-t / 0.011);
+      const s = Math.sin(2 * Math.PI * 410 * t) * 0.45 + (Math.random() * 2 - 1) * Math.exp(-t * 620) * 0.16;
+      lp += (s * env - lp) * 0.42;
+      out[i] = lp * 0.62;
+    }
+    return _makeWavDataUri(out, sr);
+  }
+  if (style === 'air') {
+    const len = Math.floor(sr * 0.072);
+    const out = new Float32Array(len);
+    let lp = 0, phase = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+      const f = 190 + 75 * (1 - Math.exp(-t / 0.032));
+      phase += (2 * Math.PI * f) / sr;
+      const env = Math.min(1, t / 0.012) * Math.exp(-t / 0.026);
+      lp += (Math.sin(phase) * env * 0.48 - lp) * 0.25;
+      out[i] = lp * 0.65;
+    }
+    return _makeWavDataUri(out, sr);
+  }
+  // 'soft' (default): velvety muted felt-pad tap
+  const len = Math.floor(sr * 0.056);
+  const out = new Float32Array(len);
+  let lp = 0, phase = 0;
+  for (let i = 0; i < len; i++) {
+    const t = i / sr;
+    const f = 235 - 48 * (1 - Math.exp(-t / 0.022));
+    phase += (2 * Math.PI * f) / sr;
+    const env = Math.min(1, t / 0.006) * Math.exp(-t / 0.019);
+    lp += (Math.sin(phase) * env * 0.46 - lp) * 0.24;
+    out[i] = lp * 0.6;
+  }
+  return _makeWavDataUri(out, sr);
+}
+
+// Whisper-quiet Hover presets (rounded attacks, muted highs)
+function _synthHoverStyle(style) {
+  const sr = 44100;
+  if (style === 'tick') {
+    const len = Math.floor(sr * 0.022);
+    const out = new Float32Array(len);
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+      const env = Math.min(1, t / 0.0025) * Math.exp(-t / 0.0055);
+      lp += (Math.sin(2 * Math.PI * 920 * t) * env * 0.28 - lp) * 0.36;
+      out[i] = lp * 0.6;
+    }
+    return _makeWavDataUri(out, sr);
+  }
+  if (style === 'velvet') {
+    const len = Math.floor(sr * 0.028);
+    const out = new Float32Array(len);
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+      const env = Math.min(1, t / 0.006) * Math.exp(-t / 0.009);
+      lp += (Math.sin(2 * Math.PI * 420 * t) * env * 0.26 - lp) * 0.2;
+      out[i] = lp * 0.58;
+    }
+    return _makeWavDataUri(out, sr);
+  }
+  if (style === 'glass') {
+    const len = Math.floor(sr * 0.032);
+    const out = new Float32Array(len);
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+      const env = Math.min(1, t / 0.003) * Math.exp(-t / 0.009);
+      lp += (Math.sin(2 * Math.PI * 1160 * t) * env * 0.2 - lp) * 0.3;
+      out[i] = lp * 0.55;
+    }
+    return _makeWavDataUri(out, sr);
+  }
+  // 'soft' (default): ultra-gentle warm blip
+  const len = Math.floor(sr * 0.024);
+  const out = new Float32Array(len);
+  let lp = 0;
+  for (let i = 0; i < len; i++) {
+    const t = i / sr;
+    const env = Math.min(1, t / 0.004) * Math.exp(-t / 0.0075);
+    lp += (Math.sin(2 * Math.PI * 660 * t) * env * 0.22 - lp) * 0.26;
+    out[i] = lp * 0.56;
+  }
+  return _makeWavDataUri(out, sr);
+}
+
+function _synthChimeWav() {
+  const sr = 44100;
+  const len = Math.floor(sr * 0.11);
+  const out = new Float32Array(len);
+  let lp = 0;
+  for (let i = 0; i < len; i++) {
+    const t = i / sr;
+    const f = t < 0.045 ? 440 : 587.33;
+    const dt = t < 0.045 ? t : t - 0.045;
+    const env = Math.exp(-dt * 34) * Math.min(1, dt / 0.005);
+    lp += (Math.sin(2 * Math.PI * f * t) * env * 0.2 - lp) * 0.28;
+    out[i] = lp * 0.7;
+  }
+  return _makeWavDataUri(out, sr);
+}
+
+const _SFX_URIS = {
+  click_soft: _synthClickStyle('soft'),
+  click_wood: _synthClickStyle('wood'),
+  click_crisp: _synthClickStyle('crisp'),
+  click_air: _synthClickStyle('air'),
+  hover_soft: _synthHoverStyle('soft'),
+  hover_tick: _synthHoverStyle('tick'),
+  hover_velvet: _synthHoverStyle('velvet'),
+  hover_glass: _synthHoverStyle('glass'),
+  chime: _synthChimeWav()
+};
+const _SFX_POOLS = {};
+const _SFX_BUFFERS = {};
+
+function soundEnabled() { return _soundCfg.enabled !== false && _soundCfg.volume > 0.001; }
+function _getAudioCtx() {
+  if (!_soundCtx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) _soundCtx = new AC();
+  }
+  if (_soundCtx && _soundCtx.state === 'suspended') _soundCtx.resume().catch(() => {});
+  return _soundCtx;
+}
+function _playWav(key, gain = 0.5) {
+  if (!_SFX_URIS[key]) return;
+  const vol = Math.max(0, Math.min(1, gain * _soundCfg.volume));
+  if (vol <= 0.001) return;
+  try {
+    const ctx = _getAudioCtx();
+    if (ctx && ctx.state === 'running' && _SFX_BUFFERS[key]) {
+      const src = ctx.createBufferSource();
+      src.buffer = _SFX_BUFFERS[key];
+      const g = ctx.createGain();
+      g.gain.value = vol;
+      src.connect(g); g.connect(ctx.destination);
+      src.start();
+      return;
+    }
+  } catch (_) {}
+  try {
+    let pool = _SFX_POOLS[key];
+    if (!pool) pool = _SFX_POOLS[key] = [new Audio(_SFX_URIS[key]), new Audio(_SFX_URIS[key])];
+    const a = pool.find(el => el.paused || el.ended) || pool[0];
+    a.volume = vol;
+    a.currentTime = 0;
+    const p = a.play();
+    if (p && p.catch) p.catch(() => {});
+  } catch (_) {}
+}
+function _warmAudioBuffers() {
+  const ctx = _getAudioCtx();
+  if (!ctx || !ctx.decodeAudioData) return;
+  Object.keys(_SFX_URIS).forEach(k => {
+    if (_SFX_BUFFERS[k]) return;
+    try {
+      const b64 = _SFX_URIS[k].split(',')[1];
+      const bin = atob(b64);
+      const arr = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      ctx.decodeAudioData(arr.buffer.slice(0), buf => { _SFX_BUFFERS[k] = buf; }, () => {});
+    } catch (_) {}
+  });
+}
+
+function playUiHover(el, zone) {
+  if (!soundEnabled() || _soundCfg.hoverStyle === 'off') return;
+  const now = performance.now();
+  if (el === _lastHoverEl || now - _lastTickAt < 56) return;
+  _lastHoverEl = el;
+  _lastTickAt = now;
+  const style = _SFX_URIS['hover_' + _soundCfg.hoverStyle] ? _soundCfg.hoverStyle : 'soft';
+  _playWav('hover_' + style, zone === 'bar' ? 0.62 : 0.54);
+}
+function playUiClick(zone) {
+  if (!soundEnabled() || _soundCfg.clickStyle === 'off') return;
+  const style = _SFX_URIS['click_' + _soundCfg.clickStyle] ? _soundCfg.clickStyle : 'soft';
+  _playWav('click_' + style, zone === 'bar' ? 0.72 : zone === 'pop' ? 0.62 : 0.68);
+}
+function applySoundCfg(nextCfg, persist = false) {
+  _soundCfg = Object.assign({}, DEFAULT_SOUND_CFG, _soundCfg, nextCfg || {}, {
+    enabled: (nextCfg && nextCfg.enabled !== undefined) ? nextCfg.enabled !== false : _soundCfg.enabled !== false,
+    volume: Math.max(0, Math.min(1, Number.isFinite(Number(nextCfg && nextCfg.volume)) ? Number(nextCfg.volume) : _soundCfg.volume))
+  });
+  try {
+    localStorage.setItem(SOUND_CFG_KEY, JSON.stringify(_soundCfg));
+    localStorage.setItem('aura_sound_v3', _soundCfg.enabled ? '1' : '0');
+  } catch (_) {}
+  try {
+    document.querySelectorAll('iframe').forEach(f => {
+      try { f.contentWindow && f.contentWindow.postMessage({ type: 'aura-sound', on: soundEnabled(), cfg: _soundCfg }, '*'); } catch (_) {}
+    });
+  } catch (_) {}
+  if (persist) { try { act('soundSet', { sound: _soundCfg }); } catch (_) {} }
+}
+function setSoundEnabled(next) {
+  applySoundCfg({ enabled: !!next }, true);
+  if (soundEnabled()) {
+    _warmAudioBuffers();
+    _playWav('chime', 0.5);
+  }
+}
+
+document.addEventListener('pointerdown', (e) => {
+  if (!soundEnabled()) return;
+  _warmAudioBuffers();
+  const barEl = e.target.closest('#bar [data-act], #bar #well');
+  if (barEl && barEl.dataset.act !== 'soundToggle') { playUiClick('bar'); return; }
+  const sideEl = e.target.closest('#side .row, #side .pin, #side .spbtn, #side .fhd, #side .sitem, #side .sadd, #side .newtab, #side .foot button, #sideUtil button, #rail .spbtn, #strip .tkey, #strip .spi, #strip .sbk, #strip .fic');
+  if (sideEl && sideEl.dataset.act !== 'soundToggle') { playUiClick('side'); return; }
+  const sysEl = e.target.closest('.pop button, .pop .mrow, .pop .crow, .pop .sopt, #panel button, #cmd button, #cmd .crow');
+  if (sysEl) playUiClick('pop');
+}, { capture: true, passive: true });
+document.addEventListener('pointerover', (e) => {
+  const barEl = e.target.closest('#bar .key, #bar .barbtn, #bar .pal, #bar .libbtn, #bar .ext-addr-btn, #bar #well');
+  if (barEl && !barEl.classList.contains('dim')) { playUiHover(barEl, 'bar'); return; }
+  const sideEl = e.target.closest('#side .row, #side .pin, #side .spbtn, #side .fhd, #side .sitem, #side .sadd, #side .newtab, #side .foot button, #sideUtil button, #rail .spbtn, #strip .tkey, #strip .spi, #strip .sbk, #strip .fic');
+  if (sideEl) { playUiHover(sideEl, 'side'); return; }
+  const popEl = e.target.closest('.pop .mrow, .pop .sopt, .pop .crow, #panel button');
+  if (popEl) { playUiHover(popEl, 'bar'); return; }
+  _lastHoverEl = null;
+}, { passive: true });
 
 window.aura.onState(render);

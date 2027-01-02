@@ -125,7 +125,7 @@ const SHELL_SHIM = `
       }
     },
     ui: { sidebar: 'full', toolbar: true, theme: 'dark', textSize: 'sleek', panel: false, panelMode: 'look' },
-    rt: { overlay: false, revealSide: false, revealBar: false, revealLights: false, flash: null, downloads: 0, aura: null }
+    rt: { overlay: false, revealSide: false, revealRight: false, rightAddOpen: false, revealBar: false, revealLights: false, flash: null, downloads: 0, aura: null }
   };
 
   let flashTimer = null;
@@ -169,10 +169,11 @@ const SHELL_SHIM = `
   function pageUrlFor(cur) {
     const url = cur && cur.url;
     if (!url) return '/pages/daily.html?space=' + encodeURIComponent(state.active) + '&theme=' + encodeURIComponent(state.ui.theme);
-    const m = /^aura:\\/\\/([a-z]+)/.exec(url);
+    const m = /^aura:\\/\\/([a-z]+)\\/?(?:\\?([^#]*))?/.exec(url);
     if (m) {
       const k = m[1] === 'newtab' ? 'daily' : m[1];
-      return '/pages/' + k + '.html?space=' + encodeURIComponent(state.active) + '&theme=' + encodeURIComponent(state.ui.theme);
+      const extra = m[2] ? m[2] + '&' : '';
+      return '/pages/' + k + '.html?' + extra + 'space=' + encodeURIComponent(state.active) + '&theme=' + encodeURIComponent(state.ui.theme);
     }
     return '/web-preview.html?url=' + encodeURIComponent(url) + '&title=' + encodeURIComponent((cur && cur.title) || '');
   }
@@ -383,7 +384,7 @@ const SHELL_SHIM = `
   async function buildSnapshot() {
     const W = window.innerWidth, H = window.innerHeight;
     const ui = state.ui;
-    const sideW = ui.sidebar === 'full' ? 252 : ui.sidebar === 'icons' ? 60 : (state.rt.revealSide && ui.toolbar !== false ? 252 : 0);
+    const sideW = ui.sidebar === 'full' ? 276 : ui.sidebar === 'icons' ? 60 : (state.rt.revealSide && ui.toolbar !== false ? 276 : 0);
     const barH = state.ui.toolbar === false ? 0 : 40;
     const panelW = ui.panel ? 340 : 0;
     const GAP = 10;
@@ -505,6 +506,40 @@ const SHELL_SHIM = `
           sp[idx] = arg.id;
         }
         d.activeId = arg.id;
+      }
+      else if (type === 'rightAddToggle') {
+        state.rt.rightAddOpen = !state.rt.rightAddOpen;
+        if (state.rt.rightAddOpen) state.rt.revealRight = true;
+      }
+      else if (type === 'rightAddClose') {
+        state.rt.rightAddOpen = false;
+      }
+      else if (type === 'splitAddNote') {
+        const cur = currentItem();
+        const noteId = 'n' + Date.now().toString(36);
+        const noteItem = { id: 'tab_' + noteId, url: 'aura://note/?id=' + noteId, title: 'New note', live: true };
+        d.today.push(noteItem);
+        state.rt.rightAddOpen = false;
+        state.rt.revealRight = false;
+        if (cur && cur.id !== noteItem.id) {
+          d.split = [cur.id, noteItem.id];
+          d.activeId = noteItem.id;
+        } else {
+          d.activeId = noteItem.id;
+        }
+      }
+      else if (type === 'splitAddWebpage') {
+        const cur = currentItem();
+        const nextItem = { id: 'tab_' + Date.now().toString(36), url: 'aura://daily/', title: 'New Tab', live: true };
+        d.today.push(nextItem);
+        state.rt.rightAddOpen = false;
+        state.rt.revealRight = false;
+        if (cur && cur.id !== nextItem.id) {
+          d.split = [cur.id, nextItem.id];
+          d.activeId = nextItem.id;
+        } else {
+          d.activeId = nextItem.id;
+        }
       }
       else if (type === 'splitToggle') {
         if (activeSplit()) { d.split = null; }
@@ -675,9 +710,20 @@ const SHELL_SHIM = `
         return runPreviewAi({ kind: 'selection', action: arg.action, mode: arg.action, title: label + ' selection', text: arg.text || '' });
       }
       else if (type === 'newTab') {
-        const id = 't' + Date.now();
-        d.today.push({ id, url: arg.url || 'aura://newtab/', title: 'Daily', live: true });
-        d.activeId = id;
+        const targetUrl = arg.url || 'aura://newtab/';
+        if (targetUrl === 'aura://newtab/' && !arg.after) {
+          const existing = allItems(d).find(x => x.url === 'aura://newtab/');
+          if (existing) { d.activeId = existing.id; }
+          else {
+            const id = 't' + Date.now();
+            d.today.push({ id, url: targetUrl, title: 'Daily', live: true });
+            d.activeId = id;
+          }
+        } else {
+          const id = 't' + Date.now();
+          d.today.push({ id, url: targetUrl, title: arg.url ? arg.url.replace(/^https?:\\/\\/(www\\.)?/, '') : 'Daily', live: true });
+          d.activeId = id;
+        }
       }
       else if (type === 'close') {
         d.today = d.today.filter(x => x.id !== arg.id);
@@ -698,9 +744,15 @@ const SHELL_SHIM = `
         const f = d.folders.find(x => x.id === arg.id);
         if (f) Object.assign(f, arg);
       }
+      else if (type === 'soundSet') {
+        const pd = window.__PREVIEW_DATA__;
+        const next = Object.assign({ enabled: true, volume: 0.5, clickStyle: 'soft', hoverStyle: 'soft' }, (pd && pd.settings && pd.settings.sound) || {}, arg.sound || {});
+        if (pd && pd.settings) pd.settings.sound = next;
+        try { localStorage.setItem('aura_sound_cfg_v1', JSON.stringify(next)); localStorage.setItem('aura_sound_v3', next.enabled ? '1' : '0'); } catch (_) {}
+        return next;
+      }
       else if (type === 'ui') {
         Object.assign(state.ui, arg);
-        if (state.ui.toolbar === false && state.ui.sidebar === 'icons') state.ui.sidebar = 'full';
         if (state.ui.sidebar !== 'hidden') state.rt.revealSide = false;
         if (arg.panel === false) {
           if (window.__auraPickCleanup) window.__auraPickCleanup();
@@ -752,6 +804,38 @@ const SHELL_SHIM = `
       else if (type === 'copy') {
         try { navigator.clipboard && navigator.clipboard.writeText(String(arg.text || '')).catch(() => {}); } catch (_) {}
         return true;
+      }
+      else if (type === 'moveToNewFolder') {
+        const l = locate(d, arg.id);
+        if (l) {
+          const nf = { id: 'f' + Date.now(), name: 'New folder', open: true, items: [] };
+          d.folders.push(nf);
+          l.list.splice(l.index, 1);
+          nf.items.push(l.item);
+        }
+      }
+      else if (type === 'moveToSpace') {
+        const l = locate(d, arg.id);
+        const dst = state.sp[arg.spaceId];
+        if (l && dst && arg.spaceId !== state.active) {
+          l.list.splice(l.index, 1);
+          dst.today.push(l.item);
+          if (d.activeId === arg.id) d.activeId = (allItems(d)[0] && allItems(d)[0].id) || null;
+        }
+      }
+      else if (type === 'closeBelow') {
+        const l = locate(d, arg.id);
+        if (l && l.where === 'today') {
+          d.today.splice(l.index + 1);
+          if (d.activeId && !locate(d, d.activeId)) d.activeId = arg.id;
+        }
+      }
+      else if (type === 'splitOpen') {
+        const cur = currentItem();
+        if (cur && arg.id && cur.id !== arg.id) {
+          d.split = [cur.id, arg.id];
+          d.splitRatio = d.splitRatio || 0.5;
+        }
       }
       else if (type === 'copyCss') {
         const lk = lookFor(currentItem()) || SAMPLE_LOOK;
@@ -836,8 +920,21 @@ const SHELL_SHIM = `
     onCmd: (fn) => { cmdListeners.push(fn); }
   };
 
+  let hideRightTimer = null;
+  function scheduleHideRight() {
+    clearTimeout(hideRightTimer);
+    hideRightTimer = setTimeout(() => {
+      if (state.rt.revealRight && !state.rt.rightAddOpen) {
+        state.rt.revealRight = false;
+        push();
+      }
+    }, 260);
+  }
+  function cancelHideRight() { clearTimeout(hideRightTimer); }
+
   window.addEventListener('resize', () => push());
   window.addEventListener('mousemove', (e) => {
+    const W = window.innerWidth, H = window.innerHeight;
     if (e.clientY <= 14) {
       cancelHideLights();
       if (!state.rt.revealLights) {
@@ -847,6 +944,15 @@ const SHELL_SHIM = `
     } else if (state.rt.revealLights) {
       if (e.clientY <= 42 && e.clientX <= 260) cancelHideLights();
       else scheduleHideLights();
+    }
+    if (!state.ui.panel) {
+      const onRightEdge = e.clientX >= W - 18 || (e.clientX >= W - 260 && e.clientY >= H - 220);
+      if (onRightEdge || state.rt.rightAddOpen) {
+        cancelHideRight();
+        if (!state.rt.revealRight) { state.rt.revealRight = true; push(); }
+      } else if (state.rt.revealRight) {
+        scheduleHideRight();
+      }
     }
     if (state.ui.sidebar !== 'hidden') return;
     if (e.clientX <= 12 && !state.rt.revealSide) {
@@ -863,7 +969,7 @@ const SHELL_SHIM = `
     if (state.ui.sidebar === 'hidden' && state.rt.revealSide && !state.rt.overlay) scheduleHideSide();
   });
   const INITIAL_SVG = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200" viewBox="0 0 320 200" fill="none"><rect width="320" height="200" rx="12" fill="#121212"/><circle cx="112" cy="96" r="44" stroke="#9EB8D9" stroke-width="2.5"/><path d="M152 146L212 46L264 146H152Z" fill="#F57327" fill-opacity="0.9"/><circle cx="212" cy="76" r="8" fill="#F7F6F2"/></svg>');
-  const WEBSITE_SHOT = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="480" height="300" viewBox="0 0 480 300" fill="none"><rect width="480" height="300" fill="#0B0B0B"/><rect x="24" y="22" width="120" height="10" rx="5" fill="#262626"/><rect x="380" y="20" width="76" height="16" rx="8" fill="#F57327"/><text x="24" y="92" fill="#F2F2F2" font-family="sans-serif" font-weight="700" font-size="30">HUXLEY SAGA</text><text x="24" y="118" fill="#9A9A9A" font-family="sans-serif" font-size="13">Editorial showcase & interactive product world</text><rect x="24" y="144" width="206" height="126" rx="10" fill="#161616" stroke="#262626"/><rect x="244" y="144" width="212" height="126" rx="10" fill="#161616" stroke="#262626"/><circle cx="127" cy="207" r="32" stroke="#9EB8D9" stroke-width="2"/><path d="M316 238L350 176L386 238H316Z" fill="#F57327"/></svg>');
+  const WEBSITE_SHOT = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="480" height="300" viewBox="0 0 480 300" fill="none"><rect width="480" height="300" fill="#0B0B0B"/><rect x="24" y="22" width="120" height="10" rx="5" fill="#262626"/><rect x="380" y="20" width="76" height="16" rx="8" fill="#F57327"/><text x="24" y="92" fill="#F2F2F2" font-family="sans-serif" font-weight="700" font-size="30">HUXLEY SAGA</text><text x="24" y="118" fill="#9A9A9A" font-family="sans-serif" font-size="13">Editorial showcase &amp; interactive product world</text><rect x="24" y="144" width="206" height="126" rx="10" fill="#161616" stroke="#262626"/><rect x="244" y="144" width="212" height="126" rx="10" fill="#161616" stroke="#262626"/><circle cx="127" cy="207" r="32" stroke="#9EB8D9" stroke-width="2"/><path d="M316 238L350 176L386 238H316Z" fill="#F57327"/></svg>');
   const PAGE_SHOT = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="540" height="360" viewBox="0 0 540 360" fill="none"><rect width="540" height="360" fill="#F7F6F2"/><rect x="32" y="28" width="476" height="44" rx="8" fill="#EBE9E2"/><text x="48" y="55" fill="#141414" font-family="sans-serif" font-weight="600" font-size="14">godly.website — Curated Web Inspiration</text><rect x="32" y="92" width="150" height="110" rx="10" fill="#141414"/><rect x="195" y="92" width="150" height="110" rx="10" fill="#2563EB"/><rect x="358" y="92" width="150" height="110" rx="10" fill="#DFDCD2"/><rect x="32" y="218" width="476" height="112" rx="10" fill="#FFFFFF" stroke="#E2DFD7"/></svg>');
   const AREA_SHOT = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="240" viewBox="0 0 400 240" fill="none"><rect width="400" height="240" fill="#141416"/><rect x="20" y="20" width="360" height="200" rx="14" fill="#1C1C20" stroke="#2D2D34"/><rect x="40" y="42" width="180" height="14" rx="4" fill="#F2F2F2"/><rect x="40" y="68" width="260" height="10" rx="4" fill="#71717A"/><rect x="40" y="102" width="140" height="90" rx="8" fill="#27272A"/><rect x="196" y="102" width="164" height="90" rx="8" fill="#F57327" fill-opacity="0.22" stroke="#F57327"/></svg>');
   const PHOTO_SVG = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="260" viewBox="0 0 400 260" fill="none"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#1D3557"/><stop offset="100%" stop-color="#F57327"/></linearGradient></defs><rect width="400" height="260" fill="url(#g)"/><circle cx="290" cy="76" r="34" fill="#F7F6F2" fill-opacity="0.85"/><path d="M0 210L120 120L220 190L310 110L400 185V260H0Z" fill="#0B0B0B" fill-opacity="0.72"/></svg>');
@@ -891,6 +997,11 @@ const SHELL_SHIM = `
           ]
         },
         tags: ['website', 'portfolio', 'digital designer', 'minimal', 'light', 'figma plugins', 'pavellaptev']
+      },
+      {
+        id: 'sw_note1', kind: 'note', noteId: 'welcome_note', spaceId: 'work', title: 'Spacing & Brand Notes', host: 'aura://note', url: 'aura://note/?id=welcome_note', created: Date.now() - 1800000, updatedAt: Date.now() - 900000,
+        noteBody: 'Keep the Library calm: one Portfolio pill on top of the image, title + domain below.\\n\\nPair warm stone #F7F4F3 surfaces with dark #0E0E10 Aura chrome and #9EB8D9 focus signals.',
+        userTags: ['system'], autoTags: ['note', 'writing'], hiddenTags: [], collectionIds: []
       },
       {
         id: 'sw1', kind: 'website', spaceId: 'work', title: 'Huxley Saga — Studio Freight', host: 'huxleysaga.com', url: 'https://huxleysaga.com', created: Date.now() - 900000, hasShot: false, previewSvg: WEBSITE_SHOT,
@@ -992,8 +1103,18 @@ const PAGE_SHIM = `
     if (e.data && e.data.type === 'aura-preview-theme') {
       window.__PREVIEW_THEME__ = e.data.theme;
       listeners.forEach(fn => fn('theme'));
+    } else if (e.data && e.data.type === 'aura-preview-broadcast' && e.data.what) {
+      listeners.forEach(fn => fn(e.data.what));
     }
   });
+  function broadcastPreview(what) {
+    try {
+      const frames = window.parent && window.parent.document ? window.parent.document.querySelectorAll('iframe') : [];
+      frames.forEach(f => {
+        try { f.contentWindow && f.contentWindow.postMessage({ type: 'aura-preview-broadcast', what }, '*'); } catch (_) {}
+      });
+    } catch (_) {}
+  }
   window.aura = {
     call: async (type, arg = {}) => {
       if (type === 'theme') {
@@ -1004,6 +1125,50 @@ const PAGE_SHIM = `
         const res = await fetch('/api/theme?space=' + encodeURIComponent(JSON.stringify(sp)) + '&mode=' + encodeURIComponent(mode));
         const th = await res.json();
         return Object.assign(th, { textSize: ts });
+      }
+      if (type === 'lib:note-upsert') {
+        const pd = window.parent.__PREVIEW_DATA__;
+        if (pd && Array.isArray(pd.saves)) {
+          const cleanTitle = (arg.title || '').trim().slice(0, 60) || 'Untitled note';
+          const ex = pd.saves.find(s => s.kind === 'note' && (s.noteId === arg.noteId || s.id === arg.noteId || (s.url && s.url.includes('id=' + arg.noteId))));
+          const tabTitle = cleanTitle === 'Untitled note' ? 'Note' : cleanTitle;
+          if (pd.state && pd.state.today) {
+            pd.state.today.forEach(t => { if (t.url && t.url.includes('aura://note/') && (!arg.noteId || t.url.includes('id=' + arg.noteId))) t.title = tabTitle; });
+          }
+          if (ex) {
+            ex.noteId = ex.noteId || arg.noteId;
+            ex.title = cleanTitle;
+            ex.noteBody = arg.text != null ? arg.text : ex.noteBody;
+            ex.noteHtml = arg.html != null ? arg.html : ex.noteHtml;
+            ex.updatedAt = Date.now();
+            broadcastPreview('library');
+            return ex;
+          }
+          const rec = {
+            id: 'sn_' + arg.noteId, kind: 'note', noteId: arg.noteId,
+            url: 'aura://note/?id=' + arg.noteId, host: 'aura://note',
+            title: (arg.title || '').trim() || 'Untitled note',
+            noteBody: arg.text || '', noteHtml: arg.html || '',
+            spaceId, created: Date.now(), updatedAt: Date.now(),
+            userTags: [], autoTags: ['note', 'writing'], hiddenTags: [], collectionIds: []
+          };
+          pd.saves.unshift(rec);
+          broadcastPreview('library');
+          return rec;
+        }
+        return null;
+      }
+      if (type === 'lib:bulk') {
+        const pd = window.parent.__PREVIEW_DATA__;
+        const list = (pd && pd.saves) || SAMPLE_SAVES;
+        const set = new Set(arg.ids || []);
+        for (const s of list) {
+          if (!set.has(s.id)) continue;
+          if (Array.isArray(arg.addTags)) s.userTags = [...new Set([...(s.userTags || []), ...arg.addTags])];
+          if (arg.collectionId) s.collectionIds = [...new Set([...(s.collectionIds || []), arg.collectionId])];
+          if (arg.spaceId) s.spaceId = arg.spaceId;
+        }
+        return { ok: true };
       }
       if (type === 'lib:list') {
         const pd = window.parent.__PREVIEW_DATA__;
@@ -1016,12 +1181,14 @@ const PAGE_SHIM = `
           if (arg.space && s.spaceId !== arg.space) return false;
           if (arg.collectionId && !(Array.isArray(s.collectionIds) && s.collectionIds.includes(arg.collectionId))) return false;
           if (!q) return true;
-          const hay = [s.title, s.host, s.url, s.note, s.colour, s.website && s.website.category, s.typeMeta && s.typeMeta.classification, ...(s.tags || []), ...(s.userTags || []), ...(s.autoTags || [])].filter(Boolean).join(' ').toLowerCase();
+          const hay = [s.title, s.host, s.url, s.note, s.noteBody, s.colour, s.website && s.website.category, s.typeMeta && s.typeMeta.classification, ...(s.tags || []), ...(s.userTags || []), ...(s.autoTags || [])].filter(Boolean).join(' ').toLowerCase();
           return hay.includes(q);
         });
-        const counts = { all: list.length, website: 0, illustration: 0, image: 0, type: 0, colour: 0, area: 0 };
+        const tagSet = new Set();
+        list.forEach(s => [...(s.userTags || []), ...(s.autoTags || []), ...(s.tags || [])].forEach(t => { if (t && t.length > 1) tagSet.add(String(t).toLowerCase()); }));
+        const counts = { all: list.length, website: 0, illustration: 0, image: 0, type: 0, colour: 0, area: 0, note: 0 };
         list.forEach(s => { counts[s.kind] = (counts[s.kind] || 0) + 1; });
-        return { saves, counts, collections: cols, categories: cats, spaces: [{ id: 'personal', name: 'Personal' }, { id: 'work', name: 'Work' }, { id: 'research', name: 'Research' }] };
+        return { saves, counts, allTags: [...tagSet].sort(), collections: cols, categories: cats, spaces: [{ id: 'personal', name: 'Personal' }, { id: 'work', name: 'Work' }, { id: 'research', name: 'Research' }] };
       }
       if (type === 'lib:css') {
         const pd = window.parent.__PREVIEW_DATA__;
@@ -1075,6 +1242,10 @@ const PAGE_SHIM = `
       }
       if (type === 'daily:data') return (await fetch('/api/daily')).json();
       if (type === 'daily:refresh') return (await fetch('/api/daily?refresh=1')).json();
+      if (type === 'daily:inspect') {
+        try { window.parent && window.parent.postMessage({ type: 'aura-preview-cmd', cmd: 'inspect' }, '*'); } catch (_) {}
+        return true;
+      }
       if (type === 'daily:suggest') {
         const q = String((arg && arg.q) || '').toLowerCase();
         if (!q) return [];
@@ -1183,8 +1354,34 @@ const PAGE_SHIM = `
           ui: st.ui,
           spaces: st.spaces,
           colours: ${JSON.stringify(SPACE_COLOURS)},
-          pwOk: true
+          pwOk: true,
+          inspireHiddenCount: (() => { try { const a = JSON.parse(localStorage.getItem('aura_inspire_hidden') || '[]'); return Array.isArray(a) ? a.length : 0; } catch (_) { return 0; } })()
         };
+      }
+      if (type === 'inspire:get') {
+        try { const a = JSON.parse(localStorage.getItem('aura_inspire_hidden') || '[]'); return Array.isArray(a) ? a : []; } catch (_) { return []; }
+      }
+      if (type === 'inspire:setHidden') {
+        try { localStorage.setItem('aura_inspire_hidden', JSON.stringify([...new Set(Array.isArray(arg.hidden) ? arg.hidden : [])])); } catch (_) {}
+        return Array.isArray(arg.hidden) ? arg.hidden : [];
+      }
+      if (type === 'inspire:restore') {
+        try { localStorage.removeItem('aura_inspire_hidden'); } catch (_) {}
+        return [];
+      }
+      if (type === 'sound:get') {
+        try {
+          const s = JSON.parse(localStorage.getItem('aura_sound_cfg_v1') || 'null');
+          if (s && typeof s === 'object') return Object.assign({ enabled: true, volume: 0.5, clickStyle: 'soft', hoverStyle: 'soft' }, s);
+        } catch (_) {}
+        return { enabled: true, volume: 0.5, clickStyle: 'soft', hoverStyle: 'soft' };
+      }
+      if (type === 'sound:set') {
+        const pd = window.parent.__PREVIEW_DATA__;
+        const next = Object.assign({ enabled: true, volume: 0.5, clickStyle: 'soft', hoverStyle: 'soft' }, (pd && pd.settings && pd.settings.sound) || {}, arg.sound || {});
+        if (pd && pd.settings) pd.settings.sound = next;
+        try { localStorage.setItem('aura_sound_cfg_v1', JSON.stringify(next)); localStorage.setItem('aura_sound_v3', next.enabled ? '1' : '0'); } catch (_) {}
+        return next;
       }
       if (type === 'ai:models') {
         const prov = (arg && arg.ai && arg.ai.provider) || 'gemini';
@@ -1201,7 +1398,6 @@ const PAGE_SHIM = `
           if (arg.settings) Object.assign(pd.settings, arg.settings);
           if (arg.ui) {
             Object.assign(pd.state.ui, arg.ui);
-            if (pd.state.ui.toolbar === false && pd.state.ui.sidebar === 'icons') pd.state.ui.sidebar = 'full';
           }
           window.__PREVIEW_THEME__ = null;
           await window.parent.__PREVIEW_PUSH__();
@@ -1265,7 +1461,7 @@ const PAGE_SHIM = `
       if (type === 'default:set') return true;
       if (type === 'clear-site-data') return true;
       if (type === 'open' && arg.url) {
-        window.parent.postMessage({ type: 'aura-preview-open', url: arg.url, newTab: true }, '*');
+        (window.top || window.parent).postMessage({ type: 'aura-preview-open', url: arg.url, newTab: true }, '*');
         return true;
       }
       return null;
@@ -1288,7 +1484,7 @@ const PAGE_SHIM = `
       e.stopPropagation();
       const titleEl = a.querySelector('.dm b, b');
       const title = (titleEl && titleEl.textContent) || a.textContent.trim().slice(0, 48);
-      window.parent.postMessage({ type: 'aura-preview-open', url: href, title, newTab: true }, '*');
+      (window.top || window.parent).postMessage({ type: 'aura-preview-open', url: href, title, newTab: true }, '*');
     }
   }, true);
 })();

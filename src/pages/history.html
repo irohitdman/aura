@@ -29,7 +29,7 @@ document.addEventListener('click', async (e) => {
   const d = e.target.closest('[data-del]'); if (d) { e.preventDefault(); await A.call('hist:remove', { url: d.dataset.del }); return load(); }
   const a = e.target.closest('a.item'); if (a && (e.metaKey || e.ctrlKey)) { e.preventDefault(); A.call('open', { url: a.dataset.url, newTab: true }); }
   if (e.target.closest('#clearHour')) { await A.call('hist:clear', { since: 3600e3 }); load(); }
-  if (e.target.closest('#clearAll')) { if (confirm('Clear all history? Your Library and logins stay.')) { await A.call('hist:clear', {}); load(); } }
+  if (e.target.closest('#clearAll')) { if (await auraConfirm('Your Library and logins will stay untouched.', { title: 'Clear all history?', confirmLabel: 'Clear history', danger: true })) { await A.call('hist:clear', {}); load(); } }
 });
 load();
 </script></body></html>

@@ -1,7 +1,7 @@
 // Aura: a browser for designers. Main process entry.
 const path = require('path');
 const fs = require('fs');
-const { app, protocol, ipcMain, BaseWindow, Menu, shell, clipboard, dialog, session, nativeTheme, nativeImage, systemPreferences, screen, powerMonitor } = require('electron');
+const { app, protocol, ipcMain, BaseWindow, WebContentsView, Menu, shell, clipboard, dialog, session, nativeTheme, nativeImage, systemPreferences, screen, powerMonitor } = require('electron');
 const { execFile } = require('child_process');
 
 app.setName('Aura Version 2');
@@ -100,6 +100,11 @@ app.whenReady().then(() => {
   daily.startSchedule();
   createWindow();
   B.protocolHandler(session.defaultSession);
+  session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => {
+    const u = (wc && wc.getURL && wc.getURL()) || '';
+    if (perm === 'media' && (u.startsWith('file://') || u.startsWith('aura://'))) return cb(true);
+    cb(false);
+  });
   buildMenu();
   wireIpc();
   pending.splice(0).forEach(u => B && B.newTab({ url: u }));
@@ -141,7 +146,6 @@ function buildMenu() {
       { label: 'New Space', accelerator: 'CmdOrCtrl+Shift+N', click: go(() => shellCmd('newspace')) },
       { label: 'New Folder', click: go(() => B.folderCreate()) },
       { label: 'Open Location…', accelerator: 'CmdOrCtrl+L', click: go(() => shellCmd('address')) },
-      { label: 'Command bar', accelerator: 'CmdOrCtrl+K', click: go(() => shellCmd('cmd')) },
       { type: 'separator' },
       { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: go(() => B.closeTab()) },
       { label: 'Reopen Closed Tab', accelerator: 'CmdOrCtrl+Shift+T', click: go(() => B.reopenClosed()) },
@@ -222,7 +226,6 @@ function buildMenu() {
 function shellCmd(cmd, arg) { if (B && B.shell) { B.shell.webContents.focus(); B.shell.webContents.send('cmd', cmd, arg); } }
 function setUi(patch) {
   Object.assign(B.d.ui, patch);
-  if (B.d.ui.toolbar === false && B.d.ui.sidebar === 'icons') B.d.ui.sidebar = 'full';
   B.state.save(); B.layout(); B.syncEdgeWatch();
 }
 function zoom(d) { const w = B.wc(); if (w) { w.setZoomLevel(Math.max(-5, Math.min(5, w.getZoomLevel() + d))); B.push(); } }
@@ -469,9 +472,25 @@ function wireIpc() {
         ]).popup({ window: B.win });
         return;
       }
-      case 'ui': Object.assign(B.d.ui, a); if (B.d.ui.toolbar === false && B.d.ui.sidebar === 'icons') B.d.ui.sidebar = 'full'; B.state.save(); B.layout(); if (a.sidebar !== undefined || a.toolbar !== undefined) B.syncEdgeWatch(); if (a.theme || a.textSize) { B.push(true); B.broadcastInternal('theme'); } if ((a.panel || a.panelMode) && B.d.ui.panel && B.d.ui.panelMode !== 'aura' && B.currentTab()) { B.readLook(B.currentTab()).catch(() => {}); B.pickElement(B.d.ui.panelMode || 'look').catch(() => {}); } else if (a.panel === false || a.panelMode === 'aura') { B.cancelPick(); } return;
+      case 'ui': Object.assign(B.d.ui, a); B.state.save(); B.layout(); if (a.sidebar !== undefined || a.toolbar !== undefined) B.syncEdgeWatch(); if (a.theme || a.textSize) { B.push(true); B.broadcastInternal('theme'); } if ((a.panel || a.panelMode) && B.d.ui.panel && B.d.ui.panelMode !== 'aura' && B.currentTab()) { B.readLook(B.currentTab()).catch(() => {}); B.pickElement(B.d.ui.panelMode || 'look').catch(() => {}); } else if (a.panel === false || a.panelMode === 'aura') { B.cancelPick(); } return;
+      case 'soundSet': {
+        B.d.settings.sound = Object.assign({ enabled: true, volume: 0.5, clickStyle: 'soft', hoverStyle: 'soft' }, B.d.settings.sound || {}, a.sound || {});
+        B.state.save();
+        B.push(true);
+        B.broadcastInternal('sound');
+        return B.d.settings.sound;
+      }
       case 'splitToggle': return B.toggleSplit();
       case 'splitOpen': return B.openInSplit(a.id);
+      case 'moveToSpace': return B.moveToSpace(a.id, a.spaceId);
+      case 'moveToNewFolder': { const f = B.folderCreate(); return B.move(a.id, { where: 'folder', folderId: f.id }); }
+      case 'closeBelow': { const sp = B.sp(); const l = B.locate(a.id, B.d.active); if (l && l.where === 'today') { sp.today.slice(l.index + 1).map(i => i.id).forEach(x => B.closeTab(x)); } return; }
+      case 'rightAddToggle': return B.toggleRightAdd();
+      case 'rightAddClose': return B.closeRightAdd();
+      case 'splitAddNote': return B.openNoteInSplit();
+      case 'splitAddWebpage': return B.openWebpageInSplit();
+      case 'auraSaveNote': return B.saveAuraReplyAsNote(a.idx);
+      case 'auraTranscribe': return B.auraTranscribe(a.audioBase64, a.mimeType);
       case 'splitRatio': return B.setSplitRatio(a.ratio);
       case 'splitDrag': return B.setSplitDrag(!!a.on);
       case 'pickElement': return B.pickElement(a.mode);
@@ -521,7 +540,153 @@ function wireIpc() {
       case 'sideReset': return B.resetSidebarWidth();
       case 'findOpen': return shellCmd('find');
       case 'default': return makeDefault();
+      case 'extPopups': {
+        const ses = B.sessionFor(B.d.active);
+        const api = ses.extensions || ses;
+        const loaded = api.getAllExtensions();
+        return (B.d.settings.extensions || []).map((p) => {
+          const x = loaded.find(l => l.path === p);
+          if (!x) return null;
+          let manifest = x.manifest || {};
+          if (!manifest.action && fs.existsSync(path.join(p, 'manifest.json'))) {
+            try { manifest = JSON.parse(fs.readFileSync(path.join(p, 'manifest.json'), 'utf8')); } catch (_) {}
+          }
+          const action = manifest.action || manifest.browser_action || {};
+          const popup = action.default_popup || '';
+          const icons = action.default_icon || manifest.icons || {};
+          const iconRel = typeof icons === 'string' ? icons : (icons['48'] || icons['32'] || icons['128'] || icons['16'] || '');
+          let iconData = '';
+          if (iconRel) {
+            try {
+              const iconPath = path.join(p, iconRel);
+              if (fs.existsSync(iconPath)) {
+                const img = nativeImage.createFromPath(iconPath);
+                if (!img.isEmpty()) iconData = img.toDataURL();
+              }
+            } catch (_) {}
+          }
+          return {
+            id: x.id,
+            name: x.name || manifest.name || path.basename(p),
+            version: x.version || manifest.version || '',
+            popup,
+            icon: iconData,
+            url: popup ? `chrome-extension://${x.id}/${popup.replace(/^\/+/, '')}` : ''
+          };
+        }).filter(Boolean);
+      }
+      case 'extOpen': {
+        const ses = B.sessionFor(B.d.active);
+        const api = ses.extensions || ses;
+        const x = api.getAllExtensions().find(l => l.id === a.id);
+        if (!x) return false;
+        // Toggle off if the same extension popup is already open.
+        if (global.__auraExtPopup && global.__auraExtId === x.id) {
+          closeExtPopup();
+          return false;
+        }
+        closeExtPopup();
+        let manifest = x.manifest || {};
+        if (!manifest.action && fs.existsSync(path.join(x.path, 'manifest.json'))) {
+          try { manifest = JSON.parse(fs.readFileSync(path.join(x.path, 'manifest.json'), 'utf8')); } catch (_) {}
+        }
+        const popupRel = (manifest.action && manifest.action.default_popup) || (manifest.browser_action && manifest.browser_action.default_popup);
+        if (!popupRel) return false;
+        const popupUrl = `chrome-extension://${x.id}/${popupRel.replace(/^\/+/, '')}`;
+        const cb = B.win.getContentBounds();
+        const pw = 340, ph = 460;
+        const noBar = B.d.ui && B.d.ui.toolbar === false;
+        const sideW = (B.d.ui.sidebar === 'hidden' && B.rt && B.rt.revealSide)
+          ? 294
+          : (B.d.ui.sidebar === 'hidden' ? 16 : (B.d.ui.sidebar === 'icons' ? 64 : 262));
+        const px = noBar
+          ? Math.round(sideW)
+          : Math.round(Math.max(16, Math.min(cb.width - pw - 16, 560)));
+        const py = noBar
+          ? 48
+          : Math.round(((B.frame() && B.frame().barH) || 46) + 8);
+        const extView = new WebContentsView({
+          webPreferences: {
+            session: ses,
+            preload: path.join(__dirname, '..', 'preload', 'ext-popup.js'),
+            contextIsolation: false,
+            nodeIntegration: false,
+            sandbox: false
+          }
+        });
+        extView.setBackgroundColor('#161616');
+        if (typeof extView.setBorderRadius === 'function') extView.setBorderRadius(12);
+        extView.setBounds({ x: px, y: py, width: pw, height: ph });
+        B.win.contentView.addChildView(extView);
+        global.__auraExtPopup = extView;
+        global.__auraExtOwner = B;
+        global.__auraExtId = x.id;
+        extView.webContents.loadURL(popupUrl);
+        extView.webContents.focus();
+        // Close popup when user clicks outside, after focus settles.
+        const openedAt = Date.now();
+        extView.webContents.on('blur', () => {
+          if (Date.now() - openedAt < 300) return;
+          closeExtPopup();
+        });
+        extView.webContents.once('destroyed', () => {
+          if (global.__auraExtPopup === extView) {
+            global.__auraExtPopup = null;
+            global.__auraExtOwner = null;
+            global.__auraExtId = null;
+          }
+        });
+        return true;
+      }
     }
+  });
+
+  function closeExtPopup() {
+    const extView = global.__auraExtPopup;
+    const owner = global.__auraExtOwner;
+    global.__auraExtPopup = null;
+    global.__auraExtOwner = null;
+    global.__auraExtId = null;
+    if (extView) {
+      try {
+        if (owner && owner.win && !owner.win.isDestroyed()) {
+          owner.win.contentView.removeChildView(extView);
+        }
+      } catch (_) {}
+      try {
+        if (!extView.webContents.isDestroyed()) extView.webContents.close();
+      } catch (_) {}
+    }
+  }
+
+  ipcMain.on('ext-popup:close', () => closeExtPopup());
+
+  ipcMain.handle('ext-popup:tab', (e) => {
+    const extView = global.__auraExtPopup;
+    const owner = global.__auraExtOwner;
+    if (!extView || extView.webContents.isDestroyed() || e.sender !== extView.webContents || !owner) return null;
+    const cur = owner.current();
+    const ct = owner.currentTab();
+    if (!cur || !ct || ct.view.webContents.isDestroyed()) return null;
+    return {
+      id: ct.view.webContents.id,
+      url: ct.view.webContents.getURL() || cur.url || '',
+      title: cur.title || ''
+    };
+  });
+
+  ipcMain.handle('ext-popup:exec', async (e, payload = {}) => {
+    const extView = global.__auraExtPopup;
+    const owner = global.__auraExtOwner;
+    if (!extView || extView.webContents.isDestroyed() || e.sender !== extView.webContents || !owner) return [];
+    const ct = owner.currentTab();
+    if (!ct || ct.view.webContents.isDestroyed()) return [];
+    const fnSource = String(payload.fnSource || '');
+    const argsJson = JSON.stringify(Array.isArray(payload.args) ? payload.args : []);
+    if (!fnSource) return [];
+    const script = `(${fnSource})(...${argsJson})`;
+    const result = await ct.view.webContents.executeJavaScript(script, true);
+    return [{ result }];
   });
 
   ipcMain.on('web:mouseup', () => { if (B) { B.setSplitDrag(false); B.setSideDrag(false); } });
@@ -540,19 +705,45 @@ function wireIpc() {
         const t = B.tabs && [...B.tabs.values()].find(x => x.view.webContents === e.sender);
         return B.theme(t ? t.space : B.d.active);
       }
-      case 'open': return a.newTab ? B.newTab({ url: toUrl(a.url, B.d.settings.search) }) : (() => { const t = [...B.tabs.values()].find(x => x.view.webContents === e.sender); if (t) { const l = B.locate(t.id); if (l) l.item.url = a.url; e.sender.loadURL(toUrl(a.url, B.d.settings.search)); } })();
+      case 'open': {
+        const dest = toUrl(a.url, B.d.settings.search);
+        if (a.newTab && /^aura:\/\/note\/\?id=/i.test(dest)) {
+          const existing = B.orderedItems().find(i => i.url === dest);
+          if (existing) { B.activate(existing.id); return; }
+        }
+        return a.newTab ? B.newTab({ url: dest }) : (() => { const t = [...B.tabs.values()].find(x => x.view.webContents === e.sender); if (t) { const l = B.locate(t.id); if (l) l.item.url = a.url; e.sender.loadURL(dest); } })();
+      }
       case 'command': return shellCmd('cmd');
       case 'lib:list': {
-        const list = B.library.search(a.q, a.kind, a.space, a.collectionId);
+        const res = B.library.searchWithMeta(a.q, a.kind, a.space, a.collectionId);
         const { WEBSITE_CATEGORIES } = require('./typefaces');
         const customCats = Array.isArray(B.d.settings && B.d.settings.customCategories) ? B.d.settings.customCategories : [];
+        const allSaves = B.library.all();
+        const unindexedCount = allSaves.filter(s => !(s.website && s.website.aiTagged) && !(s.aiTags && s.aiTags.length && s.aiSummary)).length;
         return {
-          saves: list,
+          saves: res.items,
+          intentChips: res.intentChips,
+          matchReasons: res.matchReasons,
           counts: B.library.counts(a.collectionId),
+          allTags: B.library.allTags(),
+          unindexedCount,
+          retagProgress: B._retagProgress || null,
           spaces: B.d.spaces,
           collections: B.library.collections(),
           categories: [...new Set([...WEBSITE_CATEGORIES, ...customCats])],
           hasAi: !!(B.d.settings && B.d.settings.ai && String(B.d.settings.ai.apiKey || '').trim())
+        };
+      }
+      case 'lib:semantic': {
+        const aiCfg = (B.d.settings && B.d.settings.ai) || {};
+        if (!String(aiCfg.apiKey || '').trim()) return null;
+        await B.library.ensureEmbeddings(aiCfg, undefined, { limit: 20 }).catch(() => {});
+        const res = await B.library.semanticSearch(a.q, a.kind, a.space, a.collectionId, aiCfg);
+        return {
+          saves: res.items,
+          intentChips: res.intentChips,
+          matchReasons: res.matchReasons,
+          semanticCount: res.semanticCount || 0
         };
       }
       case 'lib:cat-add': {
@@ -596,12 +787,65 @@ function wireIpc() {
         B.refreshToastCollections();
         return res;
       }
+      case 'lib:note-upsert': {
+        const sp = B.space();
+        const rec = B.library.upsertNote({
+          noteId: a.noteId,
+          title: a.title || '',
+          html: a.html || '',
+          text: a.text || '',
+          spaceId: sp ? sp.id : '',
+          spaceName: sp ? sp.name : ''
+        });
+        if (rec) {
+          const tabTitle = (rec.title && rec.title !== 'Untitled note') ? rec.title.slice(0, 60) : 'Note';
+          const senderTab = B.tabs && [...B.tabs.values()].find(x => x.view.webContents === e.sender);
+          const matchTabs = new Set();
+          if (senderTab) matchTabs.add(senderTab);
+          if (B.tabs && a.noteId) {
+            for (const t of B.tabs.values()) {
+              const l = B.locate(t.id);
+              if (l && l.item && l.item.url && l.item.url.includes('aura://note/') && l.item.url.includes('id=' + a.noteId)) matchTabs.add(t);
+            }
+          }
+          for (const t of matchTabs) {
+            const l = B.locate(t.id);
+            if (l && l.item) { l.item.title = tabTitle; }
+          }
+          if (matchTabs.size) { B.state.save(); B.push(); }
+        }
+        B.broadcastInternal('library');
+        return rec;
+      }
+      case 'lib:bulk': {
+        const sp = a.spaceId ? B.space(a.spaceId) : null;
+        const count = B.library.bulkUpdate(a.ids, {
+          addTags: a.addTags,
+          collectionId: a.collectionId,
+          spaceId: sp ? sp.id : undefined,
+          spaceName: sp ? sp.name : undefined
+        });
+        B.broadcastInternal('library');
+        return { ok: true, count };
+      }
       case 'lib:get': return B.library.get(a.id);
       case 'lib:remove': { const r = B.library.remove(a.id); B.broadcastInternal('library'); B.broadcastInternal('daily'); B.push(); return r; }
       case 'lib:restore': { const r = B.library.restore(a.id); if (r) { B.broadcastInternal('library'); B.broadcastInternal('daily'); B.push(); } return r; }
       case 'daily:data': return B.daily ? B.daily.getSnapshot() : null;
       case 'daily:refresh': return B.daily ? B.daily.refresh(true) : null;
       case 'daily:suggest': return suggestForQuery(a.q);
+      case 'daily:inspect': {
+        const mode = (a && a.mode) || 'look';
+        B.d.ui.panel = true;
+        B.d.ui.panelMode = mode;
+        B.state.save();
+        B.layout();
+        if (B.currentTab()) {
+          B.readLook(B.currentTab()).catch(() => {});
+          if (mode === 'look' && a && a.pick) B.pickElement('look').catch(() => {});
+        }
+        return true;
+      }
       case 'daily:saved': {
         const map = {};
         for (const s of B.library.all()) {
@@ -662,6 +906,9 @@ function wireIpc() {
         if (typeof a.title === 'string') patch.title = a.title;
         if (typeof a.note === 'string') patch.note = a.note;
         if (Array.isArray(a.userTags)) patch.userTags = a.userTags;
+        if (Array.isArray(a.hiddenTags)) patch.hiddenTags = a.hiddenTags;
+        if (typeof a.noteBody === 'string') patch.noteBody = a.noteBody;
+        if (typeof a.noteHtml === 'string') patch.noteHtml = a.noteHtml;
         if (typeof a.category === 'string' && a.category.trim()) {
           const cur = B.library.get(a.id);
           if (cur && cur.kind === 'website') {
@@ -682,11 +929,17 @@ function wireIpc() {
       case 'lib:retag-all': {
         const ai = B.d.settings && B.d.settings.ai;
         if (!ai || !String(ai.apiKey || '').trim()) {
-          return { ok: false, error: 'Add an AI API key in Settings → AI & Aura Farming first.' };
+          return { ok: false, error: 'Add an AI API key in Settings → Aura AI first.' };
         }
         const candidates = B.library.all().filter(s => a.force || !(s.website && s.website.aiTagged) && !(s.aiTags && s.aiTags.length && s.aiSummary));
+        const batch = candidates.slice(0, 120);
         let updated = 0, failed = 0, lastError = '';
-        for (const item of candidates.slice(0, 40)) {
+        B._retagProgress = { active: batch.length > 0, done: 0, total: batch.length, host: batch[0] ? (batch[0].host || batch[0].title || '') : '' };
+        if (batch.length > 0) B.broadcastInternal('library');
+        for (let i = 0; i < batch.length; i++) {
+          const item = batch[i];
+          B._retagProgress = { active: true, done: i, total: batch.length, host: item.host || item.title || '' };
+          B.broadcastInternal('library');
           try {
             const res = await B.tagSaveWithAi(item.id, { force: !!a.force });
             if (res && res.ok) updated++;
@@ -696,7 +949,9 @@ function wireIpc() {
             lastError = (err && err.message) || 'Failed';
           }
         }
-        return { ok: updated > 0 || candidates.length === 0, updated, failed, total: candidates.length, error: lastError };
+        B._retagProgress = null;
+        B.broadcastInternal('library');
+        return { ok: updated > 0 || batch.length === 0, updated, failed, total: batch.length, error: lastError };
       }
       case 'lib:css': { const s = B.library.get(a.id); if (s && s.look) { clipboard.writeText(lookToCss(s.look, s.title)); return true; } return false; }
       case 'lib:reveal': return shell.showItemInFolder(B.library.file(a.id, 'shot.png'));
@@ -729,8 +984,30 @@ function wireIpc() {
       case 'settings:get': return {
         settings: B.d.settings, ui: B.d.ui, spaces: B.d.spaces, engines: Object.entries(SEARCH).map(([k, v]) => ({ id: k, name: v.name })),
         isDefault: isDefault(), packaged: app.isPackaged, version: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome,
-        icons: SPACE_ICONS, colours: SPACE_COLOURS, pwOk: B.passwords.ok(), userData: app.getPath('userData')
+        icons: SPACE_ICONS, colours: SPACE_COLOURS, pwOk: B.passwords.ok(), userData: app.getPath('userData'),
+        inspireHiddenCount: Array.isArray(B.d.settings.inspireHidden) ? B.d.settings.inspireHidden.length : 0
       };
+      case 'inspire:get': return Array.isArray(B.d.settings.inspireHidden) ? B.d.settings.inspireHidden : null;
+      case 'inspire:setHidden': {
+        B.d.settings.inspireHidden = [...new Set(Array.isArray(a.hidden) ? a.hidden : [])];
+        B.state.save();
+        B.broadcastInternal('inspire');
+        return B.d.settings.inspireHidden;
+      }
+      case 'inspire:restore': {
+        B.d.settings.inspireHidden = [];
+        B.state.save();
+        B.broadcastInternal('inspire');
+        return [];
+      }
+      case 'sound:get': return Object.assign({ enabled: true, volume: 0.5, clickStyle: 'soft', hoverStyle: 'soft' }, B.d.settings.sound || {});
+      case 'sound:set': {
+        B.d.settings.sound = Object.assign({ enabled: true, volume: 0.5, clickStyle: 'soft', hoverStyle: 'soft' }, B.d.settings.sound || {}, a.sound || {});
+        B.state.save();
+        B.push(true);
+        B.broadcastInternal('sound');
+        return B.d.settings.sound;
+      }
       case 'settings:set': {
         if (a.settings) {
           if (a.settings.pwRequireAuth === true) lockPw();
@@ -739,7 +1016,6 @@ function wireIpc() {
         }
         if (a.ui) {
           Object.assign(B.d.ui, a.ui);
-          if (B.d.ui.toolbar === false && B.d.ui.sidebar === 'icons') B.d.ui.sidebar = 'full';
         }
         B.state.save(); B.layout(); if (a.ui && (a.ui.sidebar !== undefined || a.ui.toolbar !== undefined)) B.syncEdgeWatch(); if (a.ui && (a.ui.theme || a.ui.textSize)) B.broadcastInternal('theme');
         return true;

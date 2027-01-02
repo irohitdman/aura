@@ -2,6 +2,9 @@
 @font-face { font-family: 'Geist Mono'; src: url('fonts/GeistMono-Variable.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
 :root {
   --ui: 'Geist', -apple-system, system-ui, sans-serif; --mono: 'Geist Mono', ui-monospace, monospace; --s: 1; --wb: 700;
+  /* Locked 4-step radius scale & 5-step type scale */
+  --r-sm: 6px; --r-md: 10px; --r-lg: 14px; --r-pill: 999px;
+  --fs-meta: 10.5px; --fs-sm: 12px; --fs-md: 13px; --fs-lg: 15px; --fs-xl: 32px;
   --body: #0B0B0B; --plate: #161616; --key: #262626; --keylit: #303030; --keyhov: rgba(38,38,38,.6); --well: #0F0F0F; --alu: #BBBBBB;
   --ink: #F2F2F2; --mute: #9A9A9A; --line: #232323; --accent: #9EB8D9; --accent30: rgba(158,184,217,.3); --onaccent: #0B0B0B;
   --pop: 0 24px 60px rgba(0,0,0,.6); --savebg: linear-gradient(#5A5A5A, #3E3E3E); --savefg: #FFFFFF; --savehi: inset 0 1px 0 rgba(255,255,255,.15);
@@ -9,8 +12,8 @@
 * { box-sizing: border-box; }
 html { background: var(--body); color-scheme: dark; }
 html.lightmode { color-scheme: light; }
-html.ts-normal body { zoom: 1.1; }
-html.ts-large body { zoom: 1.22; }
+html.ts-normal body { zoom: 1.12; }
+html.ts-large body { zoom: 1.24; }
 body { margin: 0; font-family: var(--ui); color: var(--ink); -webkit-font-smoothing: antialiased; font-size: 13px; background: var(--body); }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: left; }
 button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -42,4 +45,12 @@ kbd { font: 500 11.5px var(--ui); color: var(--mute); }
 .empty b { color: var(--ink); font-weight: 600; font-size: 15px; }
 .empty span { font-size: 12.5px; line-height: 1.5; max-width: 44ch; }
 ::selection { background: var(--accent30); }
+/* Shared Aura modal dialog (replaces native confirm/alert) */
+.aura-dlg-bg { position: fixed; inset: 0; background: rgba(6,6,8,.62); backdrop-filter: blur(5px); z-index: 9999; display: flex; align-items: center; justify-content: center; padding: 18px; }
+.aura-dlg { width: min(380px, 100%); border-radius: 14px; background: var(--plate); border: 1px solid var(--line); box-shadow: 0 24px 56px rgba(0,0,0,.65); padding: 18px 20px 16px; display: flex; flex-direction: column; gap: 10px; }
+.aura-dlg b { font-size: 14.5px; font-weight: 600; color: var(--ink); letter-spacing: -.01em; }
+.aura-dlg p { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--mute); }
+.aura-dlg-ft { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding-top: 8px; }
+.aura-dlg .btn.danger { background: rgba(239,68,68,.16); border: 1px solid rgba(239,68,68,.38); color: #FCA5A5; }
+.aura-dlg .btn.danger:hover { background: rgba(239,68,68,.26); color: #FEE2E2; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }

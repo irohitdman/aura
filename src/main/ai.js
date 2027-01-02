@@ -65,8 +65,9 @@ async function listModels({ provider = 'gemini', apiKey, fetchImpl = globalThis.
  */
 function isTransientAiError(err) {
   if (!err) return false;
+  if (err.name === 'AbortError') return true;
   if (err.status === 429 || err.status === 503 || err.status === 529) return true;
-  return /high demand|overloaded|temporarily|rate limit|unavailable|resource exhausted/i.test(err.message || '');
+  return /high demand|overloaded|temporarily|rate limit|unavailable|resource exhausted|timed out|abort/i.test(err.message || '');
 }
 
 function makeHttpError(message, status) {
@@ -82,21 +83,65 @@ function parseDataUrl(imageDataUrl) {
   return { mimeType: m[1], base64: m[2], dataUrl: raw };
 }
 
-async function askProviderOnce({ prov, mdl, key, sys, usr, imageDataUrl, maxTokens, fetchImpl }) {
+async function askProviderOnce({ prov, mdl, key, sys, usr, imageDataUrl, maxTokens, fetchImpl, timeoutMs = 18000, onChunk }) {
   const img = imageDataUrl ? parseDataUrl(imageDataUrl) : null;
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  const signal = ctrl ? ctrl.signal : undefined;
+  try {
   if (prov === 'gemini') {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(mdl)}:generateContent`;
+    const useStream = typeof onChunk === 'function';
+    const method = useStream ? 'streamGenerateContent?alt=sse' : 'generateContent';
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(mdl)}:${method}`;
     const parts = [{ text: usr }];
     if (img) parts.push({ inlineData: { mimeType: img.mimeType, data: img.base64 } });
-    const body = { contents: [{ role: 'user', parts }] };
+    const body = {
+      contents: [{ role: 'user', parts }],
+      generationConfig: { maxOutputTokens: maxTokens || 1024 }
+    };
     if (sys) body.systemInstruction = { parts: [{ text: sys }] };
     const res = await fetchImpl(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify(body)
+      body: JSON.stringify(body),
+      signal
     });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw makeHttpError((data.error && data.error.message) || `Gemini request failed (${res.status})`, res.status);
+    }
+    if (useStream && res.body && typeof res.body.getReader === 'function') {
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = '';
+      let full = '';
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (timer) clearTimeout(timer);
+        buf += decoder.decode(value, { stream: true });
+        const lines = buf.split('\n');
+        buf = lines.pop() || '';
+        for (const raw of lines) {
+          const line = raw.trim();
+          if (!line.startsWith('data:')) continue;
+          const jsonStr = line.slice(5).trim();
+          if (!jsonStr || jsonStr === '[DONE]') continue;
+          try {
+            const chunk = JSON.parse(jsonStr);
+            const piece = chunk.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
+            if (piece) {
+              full += piece;
+              onChunk(full);
+            }
+          } catch (_) {}
+        }
+      }
+      const finalText = full.trim();
+      if (!finalText) throw new Error('Gemini returned an empty response.');
+      return finalText;
+    }
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw makeHttpError((data.error && data.error.message) || `Gemini request failed (${res.status})`, res.status);
     const text = data.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('').trim();
     if (!text) throw new Error('Gemini returned an empty response.');
     return text;
@@ -112,7 +157,8 @@ async function askProviderOnce({ prov, mdl, key, sys, usr, imageDataUrl, maxToke
     const res = await fetchImpl('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       headers: { 'content-type': 'application/json', Authorization: `Bearer ${key}` },
-      body: JSON.stringify({ model: mdl, messages })
+      body: JSON.stringify({ model: mdl, messages, ...(maxTokens ? { max_tokens: maxTokens } : {}) }),
+      signal
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw makeHttpError((data.error && data.error.message) || `OpenAI request failed (${res.status})`, res.status);
@@ -130,7 +176,8 @@ async function askProviderOnce({ prov, mdl, key, sys, usr, imageDataUrl, maxToke
     const res = await fetchImpl('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify(body)
+      body: JSON.stringify(body),
+      signal
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw makeHttpError((data.error && data.error.message) || `Anthropic request failed (${res.status})`, res.status);
@@ -140,9 +187,12 @@ async function askProviderOnce({ prov, mdl, key, sys, usr, imageDataUrl, maxToke
   }
 
   throw new Error(`Unsupported AI provider: ${prov}`);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
-async function askAi({ provider = 'gemini', model, apiKey, system = '', prompt, imageDataUrl = '', maxTokens = 0, fetchImpl = globalThis.fetch, retryDelayMs = 500 }) {
+async function askAi({ provider = 'gemini', model, apiKey, system = '', prompt, imageDataUrl = '', maxTokens = 0, fetchImpl = globalThis.fetch, retryDelayMs = 500, onChunk }) {
   const key = String(apiKey || '').trim();
   if (!key) throw new Error('API key is not configured. Add one in Settings → AI & Aura Farming.');
   if (typeof fetchImpl !== 'function') throw new Error('Fetch API unavailable.');
@@ -161,17 +211,11 @@ async function askAi({ provider = 'gemini', model, apiKey, system = '', prompt, 
 
   for (let i = 0; i < candidates.length; i++) {
     const candidate = candidates[i];
-    const attempts = i === 0 ? 2 : 1;
-    for (let attempt = 0; attempt < attempts; attempt++) {
-      try {
-        return await askProviderOnce({ prov, mdl: candidate, key, sys, usr, imageDataUrl, maxTokens, fetchImpl });
-      } catch (err) {
-        lastErr = err;
-        if (!isTransientAiError(err)) throw err;
-        if (attempt + 1 < attempts && retryDelayMs > 0) {
-          await new Promise(resolve => setTimeout(resolve, retryDelayMs));
-        }
-      }
+    try {
+      return await askProviderOnce({ prov, mdl: candidate, key, sys, usr, imageDataUrl, maxTokens, fetchImpl, onChunk });
+    } catch (err) {
+      lastErr = err;
+      if (!isTransientAiError(err)) throw err;
     }
   }
 
@@ -262,6 +306,7 @@ async function classifyAssetWithAi({ aiConfig = {}, save = {}, imageDataUrl = ''
       'Analyze this saved website using both its page details and attached screenshot.',
       'Rules:',
       '- Distinguish WHO/WHAT the site actually is from things merely mentioned (e.g. an independent designer listing Figma plugins or linking to GitHub is a "Portfolio", NOT "Product & Dev Tool" and NOT "Design Studio" unless it is an actual agency/studio).',
+      '- Keep category tags mutually exclusive: NEVER add "portfolio" or "personal" tags to a "Design Studio", "Design Showcase", or "Product & Dev Tool" (use "agency", "case studies", or "client work" for studios instead).',
       '- Pick category strictly from: ' + catList,
       '- Pick 5 to 8 concise lowercase search tags describing role/topic, visual style, domain, polarity (dark/light), and key medium (e.g. ["portfolio", "digital designer", "personal site", "figma plugins", "minimal", "light"]). Never invent "serif" if fonts are sans-serif.',
       '- Return ONLY JSON matching: {"category":"...","styleName":"2-3 word visual style","madeBy":"creator or studio name or empty string","tags":["..."],"summary":"1 crisp sentence describing the site and visual aesthetic."}',
@@ -370,4 +415,110 @@ async function classifyAssetWithAi({ aiConfig = {}, save = {}, imageDataUrl = ''
   };
 }
 
-module.exports = { askAi, buildSelectionPrompt, buildPageSummaryPrompt, DEFAULT_MODELS, PROVIDER_MODELS, listModels, classifyAssetWithAi, parseAiJson };
+async function transcribeAudio({ apiKey, model, audioBase64, mimeType = 'audio/webm', fetchImpl = globalThis.fetch } = {}) {
+  const key = String(apiKey || '').trim();
+  if (!key) throw new Error('Gemini API key is required for voice dictation. Add one in Settings → AI & Aura Farming.');
+  if (!audioBase64) throw new Error('No audio recorded.');
+  const cleanMime = String(mimeType || 'audio/webm').split(';')[0].trim() || 'audio/webm';
+  // Always prefer the fastest Flash models for transcription instead of waiting on a heavy reasoning model.
+  const candidates = [...new Set(['gemini-flash-lite-latest', 'gemini-2.5-flash', 'gemini-3-flash-preview', model].filter(Boolean))];
+  let lastErr;
+  for (const mdl of candidates) {
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(mdl)}:generateContent`;
+      const res = await fetchImpl(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify({
+          contents: [{
+            role: 'user',
+            parts: [
+              { text: 'Transcribe the spoken audio accurately into plain text. Return only the transcription with no extra commentary or quotes.' },
+              { inlineData: { mimeType: cleanMime, data: audioBase64 } }
+            ]
+          }],
+          generationConfig: { maxOutputTokens: 512 }
+        }),
+        signal: ctrl ? ctrl.signal : undefined
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw makeHttpError((data.error && data.error.message) || `Transcription failed (${res.status})`, res.status);
+      const text = data.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('').trim();
+      if (text) return text;
+      throw new Error('Could not hear any speech. Try speaking closer to the mic.');
+    } catch (err) {
+      lastErr = err;
+      if (!isTransientAiError(err) && err.status !== 404 && err.status !== 400) throw err;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+  throw lastErr || new Error('Voice transcription failed.');
+}
+
+function cosineSimilarity(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || !a.length || a.length !== b.length) return 0;
+  let dot = 0, na = 0, nb = 0;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i], y = b[i];
+    dot += x * y;
+    na += x * x;
+    nb += y * y;
+  }
+  const denom = Math.sqrt(na) * Math.sqrt(nb);
+  return denom > 0 ? dot / denom : 0;
+}
+
+async function embedText({ provider = 'gemini', apiKey, text, taskType = 'RETRIEVAL_DOCUMENT', dimensions = 256, fetchImpl = globalThis.fetch } = {}) {
+  const key = String(apiKey || '').trim();
+  const clean = String(text || '').trim().slice(0, 2000);
+  if (!key || !clean || typeof fetchImpl !== 'function') return null;
+  const prov = String(provider || 'gemini').toLowerCase();
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), 6000) : null;
+  const round = (vec) => vec.map(v => Math.round(v * 10000) / 10000);
+  try {
+    if (prov === 'gemini') {
+      for (const mdl of ['gemini-embedding-001', 'text-embedding-004']) {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${mdl}:embedContent`;
+        const body = {
+          content: { parts: [{ text: clean }] },
+          taskType,
+          outputDimensionality: dimensions
+        };
+        const res = await fetchImpl(url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+          body: JSON.stringify(body),
+          signal: ctrl ? ctrl.signal : undefined
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.embedding && Array.isArray(data.embedding.values)) {
+          return round(data.embedding.values);
+        }
+        if (res.status !== 404 && res.status !== 400) break;
+      }
+      return null;
+    }
+    if (prov === 'openai') {
+      const res = await fetchImpl('https://api.openai.com/v1/embeddings', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', Authorization: `Bearer ${key}` },
+        body: JSON.stringify({ model: 'text-embedding-3-small', input: clean, dimensions }),
+        signal: ctrl ? ctrl.signal : undefined
+      });
+      const data = await res.json().catch(() => ({}));
+      const vals = data && data.data && data.data[0] && data.data[0].embedding;
+      if (res.ok && Array.isArray(vals)) return round(vals);
+    }
+    return null;
+  } catch (_) {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+module.exports = { askAi, transcribeAudio, embedText, cosineSimilarity, buildSelectionPrompt, buildPageSummaryPrompt, DEFAULT_MODELS, PROVIDER_MODELS, listModels, classifyAssetWithAi, parseAiJson };

@@ -33,13 +33,52 @@ class History {
     }
     return out;
   }
-  // For the command bar: one row per address, most visited first.
+  // For the command bar: rank most-visited matching domains/origins first (supports subdomains like in.pinterest.com).
+  suggestDomains(q, limit = 5) {
+    const s = String(q || '').toLowerCase().trim();
+    if (!s || /[\s/:]/.test(s)) return [];
+    const byHost = new Map();
+    const now = Date.now();
+    const visits = this.st.data.visits || [];
+    for (let i = 0; i < visits.length && i < 6000; i++) {
+      const v = visits[i];
+      if (!v || !v.url) continue;
+      let uo;
+      try { uo = new URL(v.url); } catch (_) { continue; }
+      const rawHost = uo.hostname.replace(/^www\./i, '').toLowerCase();
+      if (!rawHost) continue;
+      // Ignore search result pages so "pinter - Google Search" never steals rank #1.
+      if (/^(google|bing|duckduckgo|search\.yahoo|ecosia|kagi)\./i.test(rawHost) && /\/(search|\?q=)/i.test(uo.pathname + uo.search)) continue;
+      const parts = rawHost.split('.');
+      const coreLabel = parts.length >= 2 ? parts[parts.length - 2] : parts[0];
+      const matchesFull = rawHost.startsWith(s);
+      const matchesCore = coreLabel.startsWith(s) || parts.some((p, idx) => idx < parts.length - 1 && p.startsWith(s));
+      if (!matchesFull && !matchesCore) continue;
+      const isRoot = (uo.pathname === '/' || uo.pathname === '') && !uo.search;
+      const ageDays = Math.max(0, (now - (v.ts || 0)) / 86400000);
+      const recency = ageDays < 1 ? 3 : ageDays < 7 ? 2 : ageDays < 30 ? 1 : 0.4;
+      const matchBonus = matchesFull ? 2.5 : (coreLabel.startsWith(s) ? 2.2 : 1.0);
+      const cur = byHost.get(rawHost) || { host: rawHost, coreLabel, origin: uo.origin + '/', title: '', count: 0, score: 0, lastTs: 0 };
+      cur.count += 1;
+      cur.score += (matchBonus * (isRoot ? 2.0 : 1.0)) + recency;
+      if ((v.ts || 0) >= cur.lastTs && isRoot && v.title) { cur.title = v.title; cur.lastTs = v.ts || 0; }
+      else if (!cur.title && v.title) { cur.title = v.title; }
+      byHost.set(rawHost, cur);
+    }
+    return [...byHost.values()]
+      .sort((a, b) => b.score - a.score || b.count - a.count || a.host.length - b.host.length)
+      .slice(0, limit);
+  }
+  // For the command bar: one row per address, most visited first (excludes search-result pages from this panel only).
   suggest(q, limit = 6) {
     const s = String(q || '').toLowerCase();
     if (!s) return [];
     const seen = new Map();
     for (const v of this.st.data.visits) {
-      const hit = v.url.toLowerCase().replace(/^https?:\/\/(www\.)?/, '').startsWith(s) ? 3 : (v.url.toLowerCase().includes(s) || (v.title || '').toLowerCase().includes(s)) ? 1 : 0;
+      const lowUrl = v.url.toLowerCase();
+      if (/^https?:\/\/(www\.)?(google|bing|duckduckgo|search\.yahoo|ecosia|kagi)\.[^/]+(\/search(\?|$|\/)|\/\?q=)/i.test(lowUrl)) continue;
+      const bare = lowUrl.replace(/^https?:\/\/(www\.)?/, '');
+      const hit = bare.startsWith(s) ? 4 : (bare.includes(s) || (v.title || '').toLowerCase().includes(s)) ? 1 : 0;
       if (!hit) continue;
       const cur = seen.get(v.url) || { url: v.url, title: v.title, score: 0 };
       cur.score += hit;

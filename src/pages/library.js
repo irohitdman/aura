@@ -7,10 +7,12 @@ const KINDS = [
   ['image', 'Images'],
   ['type', 'Typography'],
   ['colour', 'Colors'],
-  ['area', 'Areas']
+  ['area', 'Areas'],
+  ['note', 'Notes']
 ];
 const KIND_ONE = {
   website: 'Website',
+  note: 'Note',
   illustration: 'Illustration',
   image: 'Image',
   type: 'Typeface',
@@ -31,6 +33,8 @@ const initHash = parseHash();
 let kind = initHash.kind || (initHash.col || initHash.sel ? 'all' : 'website'), space = '', collectionId = initHash.col || '', sel = initHash.sel, addingCol = false;
 let data = { saves: [], counts: {}, spaces: [], collections: [] };
 let seq = 0;
+let capDismissed = false, capDoneMsg = '', capDoneTimer = null;
+let selIds = new Set(), lastSelId = null;
 let tpState = { id: null, surf: 'light', size: 28, pairIdx: 0, showCol: false, showTag: false, addingCat: false, customText: '' };
 $('#qic').innerHTML = icon('search', 18);
 
@@ -83,8 +87,10 @@ function cardTitle(s) {
 
 function cardSub(s) {
   if (s.kind === 'website') {
-    const cat = s.website && s.website.category;
-    return `${cat || 'Website'} · ${s.host || ''}`;
+    return s.host || '';
+  }
+  if (s.kind === 'note') {
+    return `Note · ${ago(s.updatedAt || s.created)}`;
   }
   if (s.kind === 'type') {
     const cls = (s.typeMeta && s.typeMeta.classification) || 'Typeface';
@@ -104,18 +110,39 @@ function cardSub(s) {
   return `${KIND_ONE[s.kind] || 'Save'} from ${s.host || ''}, ${ago(s.created)}`;
 }
 
+let semTimer = null;
 async function load() {
   const s = ++seq;
-  const r = await A.call('lib:list', { q: $('#q').value, kind, space, collectionId: collectionId || '' });
+  clearTimeout(semTimer);
+  const qVal = $('#q').value;
+  const r = await A.call('lib:list', { q: qVal, kind, space, collectionId: collectionId || '' });
   if (s !== seq || !r) return;
   data = r;
   if (collectionId && !(data.collections || []).some(c => c.id === collectionId)) {
     collectionId = '';
   }
   draw();
+  const trimmed = String(qVal || '').trim();
+  const wordCount = trimmed.split(/\s+/).filter(Boolean).length;
+  if (r.hasAi && trimmed.length >= 4 && (r.saves.length === 0 || wordCount >= 2)) {
+    semTimer = setTimeout(async () => {
+      if (s !== seq) return;
+      const sem = await A.call('lib:semantic', { q: qVal, kind, space, collectionId: collectionId || '' }).catch(() => null);
+      if (s !== seq || !sem || !sem.semanticCount) return;
+      data.saves = sem.saves;
+      data.matchReasons = sem.matchReasons;
+      data.semanticCount = sem.semanticCount;
+      draw();
+    }, 420);
+  }
 }
 
 function thumb(s) {
+  if (s.kind === 'note') {
+    const snippet = String(s.noteBody || '').slice(0, 200) || 'Empty note';
+    const meta = `NOTE · ${ago(s.updatedAt || s.created)}`;
+    return `<span class="t note-thumb"><span class="nt-meta">${esc(meta)}</span><b>${esc(s.title || 'Untitled note')}</b><p>${esc(snippet)}</p></span>`;
+  }
   if (s.kind === 'colour') {
     const comp = s.complementary || compHex(s.colour);
     return `<span class="t" style="background:${esc(s.colour)}"><i class="comp-dot" style="background:${esc(comp.hex)}" title="Complementary ${esc(comp.hex)}"></i></span>`;
@@ -151,10 +178,36 @@ function collectionPillsForCard(s) {
   return names ? `<span class="col-pills">${names}</span>` : '';
 }
 
+function renderAiCapsule() {
+  const cap = $('#aiCap');
+  if (!cap) return;
+  const prog = data && data.retagProgress;
+  if (prog && prog.active) {
+    const pct = prog.total > 0 ? Math.max(8, Math.round(((prog.done + 0.5) / prog.total) * 100)) : 20;
+    const hostTxt = prog.host ? `Analyzing ${esc(prog.host)}…` : 'Analyzing typography & mood…';
+    cap.className = 'ai-cap on is-active';
+    cap.innerHTML = `<span class="cap-count">${prog.done + 1} / ${prog.total}</span><span class="cap-txt">${hostTxt}</span><span class="cap-bar"><i style="width:${pct}%"></i></span>`;
+    return;
+  }
+  if (capDoneMsg) {
+    cap.className = 'ai-cap on is-done';
+    cap.innerHTML = `<span class="cap-dot"></span><span>${esc(capDoneMsg)}</span>`;
+    return;
+  }
+  const n = Number(data && data.unindexedCount) || 0;
+  if (data && data.hasAi && n > 0 && !capDismissed) {
+    cap.className = 'ai-cap on';
+    cap.innerHTML = `<span class="cap-dot"></span><span>${n} new ${n === 1 ? 'save' : 'saves'} ready to tag</span><button type="button" class="cap-btn" id="aiCapRun">Auto-tag</button><button type="button" class="cap-x" id="aiCapClose" aria-label="Dismiss">&times;</button>`;
+    return;
+  }
+  cap.className = 'ai-cap';
+  cap.innerHTML = '';
+}
+
 function draw() {
   const c = data.counts || {};
   const cols = data.collections || [];
-  let nav = KINDS.map(([k, n]) => `<button class="k ${kind === k && !space && !collectionId ? 'on' : ''}" data-kind="${k}">${n}<span>${c[k] || 0}</span></button>`).join('');
+  let nav = `<button class="k ${!space && !collectionId ? 'on' : ''}" data-scope="all">All Saves<span>${c.all || 0}</span></button>`;
   nav += `<div class="h lab"><span>Collections</span><button type="button" class="nav-add" id="newColBtn" title="New collection" aria-label="New collection">${icon('plus', 13)}</button></div>`;
   if (addingCol) nav += `<input class="nav-col-in" id="newColIn" placeholder="Collection name…" maxlength="48" autocomplete="off" spellcheck="false">`;
   if (cols.length) {
@@ -163,10 +216,8 @@ function draw() {
     nav += `<div style="padding:4px 10px;font-size:11.5px;color:var(--mute)">No collections yet</div>`;
   }
   nav += `<div class="h lab"><span>Spaces</span></div>` + data.spaces.map(sp => `<button class="k ${space === sp.id ? 'on' : ''}" data-space="${sp.id}">${esc(sp.name)}</button>`).join('');
-  if (data.hasAi && (c.all || 0) > 0) {
-    nav += `<div class="nav-retag"><button type="button" class="k" id="retagAllBtn" title="Use AI to tag untagged saves in your library"><span>${icon('sparkles', 13)} AI auto-tag library</span></button></div>`;
-  }
   $('#nav').innerHTML = nav;
+  renderAiCapsule();
   if (addingCol) {
     const ci = $('#newColIn');
     if (ci && document.activeElement !== ci) setTimeout(() => ci.focus(), 10);
@@ -177,9 +228,24 @@ function draw() {
     ? `<div class="col-bar"><input id="colRenameIn" value="${esc(activeCol.name)}" maxlength="48" spellcheck="false" aria-label="Collection name"><small>${activeCol.count || 0} ${(activeCol.count || 0) === 1 ? 'item' : 'items'}</small><button type="button" class="btn sm" data-act="delCol">Delete collection</button></div>`
     : '';
 
-  const spaceOpts = `<option value="">All spaces</option>` + data.spaces.map(sp => `<option value="${esc(sp.id)}" ${space === sp.id ? 'selected' : ''}>${esc(sp.name)}</option>`).join('');
-  $('#chips').innerHTML = KINDS.map(([k, n]) => `<button class="chip ${kind === k && !space ? 'on' : ''}" data-kind="${k}">${n}${collectionId ? ` (${c[k] || 0})` : ''}</button>`).join('') +
-    `<select class="space-sel" id="spaceSel" aria-label="Filter by space">${spaceOpts}</select>` +
+  const iRow = $('#intentRow');
+  const chips = Array.isArray(data.intentChips) ? data.intentChips : [];
+  if (iRow) {
+    if (chips.length) {
+      iRow.classList.add('on');
+      iRow.innerHTML = `<span class="intent-lbl">Understood</span>` +
+        chips.map(ch => `<button type="button" class="intent-chip type-${esc(ch.type || 'tag')}" data-drop-tok="${esc(ch.token)}" title="Remove ${esc(ch.label)} from search"><span class="ic-dot"></span><span>${esc(ch.label)}</span><span class="ic-x">&times;</span></button>`).join('') +
+        (chips.length > 1 ? `<button type="button" class="intent-clear" id="intentClear">Clear</button>` : '');
+    } else {
+      iRow.classList.remove('on');
+      iRow.innerHTML = '';
+    }
+  }
+
+  $('#chips').innerHTML = KINDS.map(([k, n]) => {
+    const btn = `<button class="chip ${kind === k ? 'on' : ''}" data-kind="${k}">${k === 'all' ? 'All' : n}${collectionId ? ` (${c[k] || 0})` : ''}</button>`;
+    return k === 'note' ? `<span class="chip-sep" aria-hidden="true"></span>${btn}` : btn;
+  }).join('') +
     `<span class="meta">${data.saves.length} ${$('#q').value.trim() ? (data.saves.length === 1 ? 'save matches' : 'saves match') : (data.saves.length === 1 ? 'save' : 'saves')}</span>`;
   if (!data.saves.length) {
     const emptyTitle = activeCol ? `Nothing in ${esc(activeCol.name)} yet` : `Nothing in ${esc(KINDS.find(x => x[0] === kind)?.[1] || 'Library')} yet`;
@@ -187,8 +253,18 @@ function draw() {
       ? `<div class="empty" style="grid-column:1/-1">${icon('search', 24)}<b>Nothing matches</b><span>Try fewer words, or describe the site, color, typeface or visual style.</span></div>`
       : `<div class="empty" style="grid-column:1/-1">${icon('camera', 24)}<b>${emptyTitle}</b><span>${activeCol ? 'Assign items to this collection from any item panel or right from the Saved toast.' : 'Press ⌘S on any site to save websites, illustrations, images, typography, colors, or area snapshots.'}</span></div>`;
   } else {
-    $('#grid').innerHTML = data.saves.map(s => `<div class="card ${sel === s.id ? 'on' : ''}" data-id="${s.id}" role="button" tabindex="0">${thumb(s)}<button class="cdel" data-del="${s.id}" title="Delete specimen" aria-label="Delete specimen">${icon('trash', 13)}</button><span class="m"><b class="trunc">${esc(cardTitle(s))}</b><span class="trunc">${esc(cardSub(s))}</span>${collectionPillsForCard(s)}</span></div>`).join('');
+    const reasons = data.matchReasons || {};
+    const libRoot = document.querySelector('.lib');
+    if (libRoot) libRoot.classList.toggle('is-multi', selIds.size > 0);
+    $('#grid').innerHTML = data.saves.map(s => {
+      const rTxt = reasons[s.id] || '';
+      const showRsn = rTxt && /^(Semantic|Note match|Summary match)/i.test(rTxt);
+      const rsn = showRsn ? `<span class="match-badge"><i></i>${esc(rTxt)}</span>` : '';
+      const isMulti = selIds.has(s.id);
+      return `<div class="card ${sel === s.id ? 'on' : ''} ${isMulti ? 'multi' : ''}" data-id="${s.id}" role="button" tabindex="0">${thumb(s)}<button type="button" class="csel" data-msel="${s.id}" title="${isMulti ? 'Deselect' : 'Select'}" aria-label="Select item">✓</button><button class="cdel" data-del="${s.id}" title="Delete specimen" aria-label="Delete specimen">${icon('trash', 13)}</button><span class="m"><b class="trunc">${esc(cardTitle(s))}</b><span class="trunc">${esc(cardSub(s))}</span>${collectionPillsForCard(s)}${rsn}</span></div>`;
+    }).join('');
   }
+  renderBulkBar();
   drawDetail();
 }
 
@@ -268,7 +344,7 @@ function renderOrgSection(s, placeholder, includeRetag = true) {
   const userTags = Array.isArray(s.userTags) ? s.userTags : [];
   const autoTags = (Array.isArray(s.autoTags) ? s.autoTags : []).filter(tg => !userTags.includes(tg));
   const tagChips = userTags.map(tg => `<span class="tag-chip tag-user" data-qtag="${esc(tg)}" title="Filter by tag">${esc(tg)}<button class="tag-x" data-rmtag="${esc(tg)}" title="Remove tag" aria-label="Remove tag">&times;</button></span>`).join('') +
-    autoTags.map(tg => `<span class="tag-chip" data-qtag="${esc(tg)}" title="Auto tag · click to search">${esc(tg)}</span>`).join('');
+    autoTags.map(tg => `<span class="tag-chip" data-qtag="${esc(tg)}" title="Auto tag · click to search">${esc(tg)}<button class="tag-x" data-rmautotag="${esc(tg)}" title="Remove tag" aria-label="Remove tag">&times;</button></span>`).join('');
   const retagBtn = includeRetag
     ? `<button type="button" class="ai-pill-btn" id="retagBtn" title="${data.hasAi ? 'Analyze & tag using AI' : 'Configure an AI key in Settings first'}">${icon('sparkles', 11)} Re-tag AI</button>`
     : '';
@@ -282,7 +358,7 @@ function renderOrgSection(s, placeholder, includeRetag = true) {
     <div class="tp-org-row">
       <span class="tp-org-lbl">Tags</span>
       <div class="tags tp-org-pills" id="detTags">${tagChips}<button type="button" class="tp-mini-btn" id="tpTagToggle">${tpState.showTag ? 'Done' : '+ Tag'}</button></div>
-      ${tpState.showTag ? `<div class="tag-add"><input id="tagInput" placeholder="Add tags (e.g. minimal, hero)..." autocomplete="off"><button type="button" id="tagAddBtn">Add</button></div>` : ''}
+      ${tpState.showTag ? `<div class="tag-ac-wrap"><div class="tag-add"><input id="tagInput" placeholder="Add tags (e.g. minimal, hero)..." autocomplete="off"><button type="button" id="tagAddBtn">Add</button></div><div class="tag-ac" id="tagAc"></div></div>` : ''}
     </div>
     <textarea id="note" class="tp-note-compact${s.note ? ' has-val' : ''}" placeholder="${esc(placeholder)}">${esc(s.note || '')}</textarea>
   </div>`;
@@ -304,6 +380,27 @@ async function drawDetail(force = false) {
   const srcShot = previewUrl(s);
   const titleVal = s.kind === 'type' ? ((s.typeMeta && s.typeMeta.family) || (s.type && s.type.family) || s.title || '') : (s.title || '');
   $('#det').classList.add('tp-mode');
+  if (s.kind === 'note') {
+    if (tpState.id !== sel) tpState = { id: sel, surf: 'light', size: 28, pairIdx: 0, showCol: false, showTag: false, addingCat: false, customText: '' };
+    const hd = `<div class="tp-hd">
+      <div class="tp-hd-l">
+        <div class="tp-aa">${icon('edit', 15)}</div>
+        <div class="tp-hd-meta">
+          <div class="tp-hd-top"><input id="title" value="${esc(s.title || 'Untitled note')}" placeholder="Note title" style="font-size:13.5px;font-weight:600;background:none;border:1px solid transparent;border-radius:6px;padding:2px 5px;margin:-2px -5px;color:var(--ink);width:100%;outline:none;"></div>
+          <div class="tp-sub">Updated ${esc(ago(s.updatedAt || s.created))} · aura://note</div>
+        </div>
+      </div>
+      <button class="x" data-act="close" title="Close">${icon('x', 14)}</button>
+    </div>`;
+    const body = `<div class="tp-sec"><textarea id="noteBodyEd" class="note-body-ed" placeholder="Write your note…">${esc(s.noteBody || '')}</textarea></div>`;
+    const orgSec = renderOrgSection(s, 'Extra note memo…', false);
+    const ft = `<div class="tp-ft">
+      <button type="button" class="btn pri" data-open="${esc(s.url || ('aura://note/?id=' + (s.noteId || s.id)))}">${icon('ext', 14)}Open note</button>
+      <button type="button" class="btn del" data-act="del" title="Delete note" aria-label="Delete note">${icon('trash', 14)}</button>
+    </div>`;
+    $('#det').innerHTML = `${hd}<div class="tp-scroll">${body}${orgSec}</div>${ft}`;
+    return;
+  }
   if (s.kind === 'website') {
     $('#det').classList.add('tp-mode');
     if (tpState.id !== sel) tpState = { id: sel, surf: 'light', size: 28, pairIdx: 0, showCol: false, showTag: false, addingCat: false, customText: '' };
@@ -327,7 +424,7 @@ async function drawDetail(force = false) {
     const userTags = Array.isArray(s.userTags) ? s.userTags : [];
     const autoTags = (Array.isArray(s.autoTags) ? s.autoTags : []).filter(tg => !userTags.includes(tg));
     const tagChips = userTags.map(tg => `<span class="tag-chip tag-user" data-qtag="${esc(tg)}" title="Filter by tag">${esc(tg)}<button class="tag-x" data-rmtag="${esc(tg)}" title="Remove tag" aria-label="Remove tag">&times;</button></span>`).join('') +
-      autoTags.map(tg => `<span class="tag-chip" data-qtag="${esc(tg)}" title="Auto tag · click to search">${esc(tg)}</span>`).join('');
+      autoTags.map(tg => `<span class="tag-chip" data-qtag="${esc(tg)}" title="Auto tag · click to search">${esc(tg)}<button class="tag-x" data-rmautotag="${esc(tg)}" title="Remove tag" aria-label="Remove tag">&times;</button></span>`).join('');
     const retagBtn = `<button type="button" class="ai-pill-btn" id="retagBtn" title="${data.hasAi ? 'Analyze & tag using AI' : 'Configure an AI key in Settings first'}">${icon('sparkles', 11)} Re-tag AI</button>`;
 
     const cats = Array.isArray(data.categories) && data.categories.length ? data.categories : ['Portfolio', 'Design Studio', 'Product & Dev Tool', 'Product & SaaS', 'Design Showcase', 'Editorial', 'Typography & Type', 'Commerce & Product', 'Web App', '3D & Interactive', 'Web Reference'];
@@ -454,7 +551,7 @@ async function drawDetail(force = false) {
     const userTags = Array.isArray(s.userTags) ? s.userTags : [];
     const autoTags = (Array.isArray(s.autoTags) ? s.autoTags : []).filter(tg => !userTags.includes(tg));
     const tagChips = userTags.map(tg => `<span class="tag-chip tag-user" data-qtag="${esc(tg)}" title="Filter by tag">${esc(tg)}<button class="tag-x" data-rmtag="${esc(tg)}" title="Remove tag" aria-label="Remove tag">&times;</button></span>`).join('') +
-      autoTags.map(tg => `<span class="tag-chip" data-qtag="${esc(tg)}" title="Auto tag · click to search">${esc(tg)}</span>`).join('');
+      autoTags.map(tg => `<span class="tag-chip" data-qtag="${esc(tg)}" title="Auto tag · click to search">${esc(tg)}<button class="tag-x" data-rmautotag="${esc(tg)}" title="Remove tag" aria-label="Remove tag">&times;</button></span>`).join('');
     const retagBtn = `<button type="button" class="ai-pill-btn" id="retagBtn" title="${data.hasAi ? 'Analyze & tag using AI' : 'Configure an AI key in Settings first'}">${icon('sparkles', 11)} Re-tag AI</button>`;
 
     const hd = `<div class="tp-hd">
@@ -725,9 +822,69 @@ async function removeUserTag(tag) {
   await A.call('lib:update', { id: sel, userTags: next });
   drawDetail(true);
 }
+async function removeAutoTag(tag) {
+  if (!sel) return;
+  const clean = String(tag || '').trim().toLowerCase();
+  if (!clean) return;
+  const s = data.saves.find(x => x.id === sel);
+  const curHidden = (s && Array.isArray(s.hiddenTags)) ? s.hiddenTags : [];
+  const nextHidden = [...new Set([...curHidden, clean])];
+  if (s) {
+    s.hiddenTags = nextHidden;
+    s.autoTags = (s.autoTags || []).filter(t => String(t).toLowerCase() !== clean);
+  }
+  await A.call('lib:update', { id: sel, hiddenTags: nextHidden });
+  drawDetail(true);
+}
 
+function renderTagAc(q = '') {
+  const ac = $('#tagAc');
+  if (!ac) return;
+  const s = data.saves.find(x => x.id === sel);
+  const existing = new Set([...((s && s.userTags) || []), ...((s && s.autoTags) || [])].map(t => String(t).toLowerCase()));
+  const term = String(q || '').split(',').pop().trim().toLowerCase();
+  const pool = Array.isArray(data.allTags) ? data.allTags : [];
+  const hits = pool.filter(tg => !term || tg.includes(term)).slice(0, 8);
+  if (!hits.length) { ac.classList.remove('on'); ac.innerHTML = ''; return; }
+  ac.classList.add('on');
+  ac.innerHTML = hits.map(tg => `<button type="button" data-pick-tag="${esc(tg)}"><span>${esc(tg)}</span>${existing.has(tg) ? '<small>✓ added</small>' : ''}</button>`).join('');
+}
+
+function renderBulkBar() {
+  const bar = $('#bulkBar');
+  if (!bar) return;
+  if (!selIds.size) { bar.classList.remove('on'); bar.innerHTML = ''; return; }
+  const cols = data.collections || [];
+  const sps = data.spaces || [];
+  bar.classList.add('on');
+  bar.innerHTML = `<span class="bk-cnt">${selIds.size} selected</span><span class="bk-sep"></span>` +
+    `<input id="bulkTagIn" list="bulkTagList" placeholder="+ Tag…" autocomplete="off">` +
+    `<datalist id="bulkTagList">${(data.allTags || []).map(tg => `<option value="${esc(tg)}">`).join('')}</datalist>` +
+    `<button type="button" class="bk-btn" id="bulkTagApply">Tag</button>` +
+    (cols.length ? `<select id="bulkColSel" aria-label="Add to collection"><option value="">Collection…</option>${cols.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select>` : '') +
+    (sps.length ? `<select id="bulkSpaceSel" aria-label="Move to Space"><option value="">Space…</option>${sps.map(sp => `<option value="${esc(sp.id)}">${esc(sp.name)}</option>`).join('')}</select>` : '') +
+    `<button type="button" class="bk-btn danger" id="bulkDelBtn">Delete</button>` +
+    `<button type="button" class="bk-btn ghost" id="bulkClearBtn">Clear</button>`;
+}
+
+let noteBodyTimer = null;
 document.addEventListener('input', (e) => {
   if (e.target.id === 'q') { clearTimeout(searchTimer); searchTimer = setTimeout(load, 120); }
+  if (e.target.id === 'tagInput') { renderTagAc(e.target.value); }
+  if (e.target.id === 'noteBodyEd') {
+    const targetId = sel;
+    const val = e.target.value;
+    const item = data.saves.find(x => x.id === targetId);
+    if (item) {
+      item.noteBody = val;
+      const pEl = document.querySelector(`.card[data-id="${targetId}"] .note-thumb p`);
+      if (pEl) pEl.textContent = val.slice(0, 180) || 'Empty note';
+    }
+    clearTimeout(noteBodyTimer);
+    noteBodyTimer = setTimeout(() => {
+      if (targetId) A.call('lib:update', { id: targetId, noteBody: val });
+    }, 350);
+  }
   if (e.target.id === 'tpSample') { tpState.customText = e.target.textContent || ''; }
   if (e.target.id === 'title' || e.target.id === 'note') {
     if (e.target.id === 'note') e.target.classList.toggle('has-val', !!e.target.value.trim());
@@ -854,13 +1011,25 @@ document.addEventListener('click', async (e) => {
     }
     return;
   }
-  const retagAll = e.target.closest('#retagAllBtn');
-  if (retagAll) {
-    retagAll.disabled = true;
-    const label = retagAll.querySelector('span');
-    if (label) label.textContent = 'Tagging library…';
-    await A.call('lib:retag-all', { force: false });
+  const aiRun = e.target.closest('#aiCapRun');
+  if (aiRun) {
+    aiRun.disabled = true;
+    const res = await A.call('lib:retag-all', { force: false });
+    clearTimeout(capDoneTimer);
+    if (res && res.ok) {
+      const cnt = res.updated || 0;
+      capDoneMsg = cnt > 0 ? `Tagged ${cnt} ${cnt === 1 ? 'save' : 'saves'} ✓` : 'All saves indexed ✓';
+    } else {
+      capDoneMsg = (res && res.error) ? res.error.slice(0, 44) : 'AI tagging failed';
+    }
     await load();
+    renderAiCapsule();
+    capDoneTimer = setTimeout(() => { capDoneMsg = ''; renderAiCapsule(); }, 2800);
+    return;
+  }
+  if (e.target.closest('#aiCapClose')) {
+    capDismissed = true;
+    renderAiCapsule();
     return;
   }
   const colNav = e.target.closest('[data-col]');
@@ -874,8 +1043,10 @@ document.addEventListener('click', async (e) => {
   }
   const detCol = e.target.closest('[data-detcol]');
   if (detCol && sel) {
+    e.stopPropagation();
     await A.call('lib:col-toggle', { saveIds: [sel], collectionId: detCol.dataset.detcol });
     await load();
+    drawDetail(true);
     return;
   }
   const tpSurf = e.target.closest('[data-tpsurf]');
@@ -914,22 +1085,111 @@ document.addEventListener('click', async (e) => {
     }
     return;
   }
+  const dt = e.target.closest('[data-drop-tok]');
+  if (dt) {
+    const drop = String(dt.dataset.dropTok || '').toLowerCase();
+    const parts = $('#q').value.split(/\s+/).filter(Boolean);
+    const next = parts.filter(p => p.toLowerCase().replace(/[^a-z0-9#]+/g, '') !== drop);
+    $('#q').value = next.join(' ');
+    $('#q').focus();
+    return load();
+  }
+  if (e.target.id === 'intentClear') {
+    $('#q').value = '';
+    $('#q').focus();
+    return load();
+  }
   const rm = e.target.closest('[data-rmtag]');
   if (rm) { e.stopPropagation(); return removeUserTag(rm.dataset.rmtag); }
+  const rma = e.target.closest('[data-rmautotag]');
+  if (rma) { e.stopPropagation(); return removeAutoTag(rma.dataset.rmautotag); }
   const qt = e.target.closest('[data-qtag]');
   if (qt) { $('#q').value = qt.dataset.qtag; return load(); }
   if (e.target.id === 'tagAddBtn') { return addTagsFromInput(); }
+  const sc = e.target.closest('[data-scope="all"]');
+  if (sc) { flushPendingSave(); space = ''; collectionId = ''; return load(); }
   const k = e.target.closest('[data-kind]');
-  if (k) { flushPendingSave(); kind = k.dataset.kind; space = ''; if (k.closest('#nav')) collectionId = ''; return load(); }
+  if (k) { flushPendingSave(); kind = k.dataset.kind; return load(); }
   const sp = e.target.closest('[data-space]');
-  if (sp) { flushPendingSave(); space = space === sp.dataset.space ? '' : sp.dataset.space; collectionId = ''; kind = space ? 'all' : 'website'; return load(); }
+  if (sp) { flushPendingSave(); space = space === sp.dataset.space ? '' : sp.dataset.space; collectionId = ''; return load(); }
   const dl = e.target.closest('[data-del]');
   if (dl) {
     e.stopPropagation();
     return deleteItem(dl.dataset.del);
   }
+  const pickTag = e.target.closest('[data-pick-tag]');
+  if (pickTag && sel) {
+    e.stopPropagation();
+    const tg = pickTag.dataset.pickTag;
+    const s = data.saves.find(x => x.id === sel);
+    const next = [...new Set([...(s && s.userTags ? s.userTags : []), tg])];
+    if (s) s.userTags = next;
+    const inp = $('#tagInput'); if (inp) inp.value = '';
+    const ac = $('#tagAc'); if (ac) ac.classList.remove('on');
+    await A.call('lib:update', { id: sel, userTags: next });
+    return drawDetail(true);
+  }
+  if (e.target.id === 'bulkClearBtn') { selIds.clear(); return draw(); }
+  if (e.target.id === 'bulkTagApply') {
+    const inp = $('#bulkTagIn');
+    const raw = inp ? inp.value.split(',').map(x => x.trim().toLowerCase()).filter(Boolean) : [];
+    if (raw.length && selIds.size) {
+      await A.call('lib:bulk', { ids: [...selIds], addTags: raw });
+      if (inp) inp.value = '';
+      await load();
+    }
+    return;
+  }
+  if (e.target.id === 'bulkDelBtn') {
+    const ids = [...selIds];
+    selIds.clear();
+    for (const id of ids) await A.call('lib:remove', { id });
+    if (ids.includes(sel)) sel = null;
+    await load();
+    return;
+  }
+  const ms = e.target.closest('[data-msel]');
+  if (ms) {
+    e.stopPropagation();
+    const id = ms.dataset.msel;
+    if (e.shiftKey && lastSelId) {
+      const ids = data.saves.map(x => x.id);
+      const a = ids.indexOf(lastSelId), b = ids.indexOf(id);
+      if (a >= 0 && b >= 0) {
+        const [lo, hi] = a < b ? [a, b] : [b, a];
+        for (let i = lo; i <= hi; i++) selIds.add(ids[i]);
+      }
+    } else {
+      if (selIds.has(id)) selIds.delete(id);
+      else selIds.add(id);
+    }
+    lastSelId = id;
+    return draw();
+  }
   const c = e.target.closest('.card[data-id]');
-  if (c) { flushPendingSave(); sel = sel === c.dataset.id ? null : c.dataset.id; history.replaceState(null, '', sel ? '#' + sel : '#'); return draw(); }
+  if (c) {
+    const id = c.dataset.id;
+    if (e.metaKey || e.ctrlKey) {
+      if (selIds.has(id)) selIds.delete(id);
+      else selIds.add(id);
+      lastSelId = id;
+      return draw();
+    }
+    if (e.shiftKey && lastSelId) {
+      const ids = data.saves.map(x => x.id);
+      const a = ids.indexOf(lastSelId), b = ids.indexOf(id);
+      if (a >= 0 && b >= 0) {
+        const [lo, hi] = a < b ? [a, b] : [b, a];
+        for (let i = lo; i <= hi; i++) selIds.add(ids[i]);
+      }
+      return draw();
+    }
+    flushPendingSave();
+    sel = sel === id ? null : id;
+    lastSelId = id;
+    history.replaceState(null, '', sel ? '#' + sel : '#');
+    return draw();
+  }
   const cp = e.target.closest('[data-copy]');
   if (cp) { A.call('copy', { text: cp.dataset.copy }); const sm = document.createElement('small'); sm.textContent = 'Copied'; cp.appendChild(sm); setTimeout(() => sm.remove(), 1200); return; }
   const op = e.target.closest('[data-open]');
@@ -968,7 +1228,27 @@ document.addEventListener('click', async (e) => {
 });
 $('#modalClose').addEventListener('click', () => $('#shotModal').classList.remove('on'));
 $('#shotModal').addEventListener('click', (e) => { if (e.target === $('#shotModal')) $('#shotModal').classList.remove('on'); });
+document.addEventListener('change', async (e) => {
+  if (e.target.id === 'bulkColSel' && e.target.value && selIds.size) {
+    await A.call('lib:bulk', { ids: [...selIds], collectionId: e.target.value });
+    e.target.value = '';
+    await load();
+  }
+  if (e.target.id === 'bulkSpaceSel' && e.target.value && selIds.size) {
+    await A.call('lib:bulk', { ids: [...selIds], spaceId: e.target.value });
+    e.target.value = '';
+    await load();
+  }
+});
+document.addEventListener('focusin', (e) => {
+  if (e.target.id === 'tagInput') renderTagAc(e.target.value);
+});
+document.addEventListener('click', (e) => {
+  const ac = $('#tagAc');
+  if (ac && ac.classList.contains('on') && !e.target.closest('.tag-ac-wrap')) ac.classList.remove('on');
+});
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && selIds.size) { selIds.clear(); draw(); return; }
   if (e.key === 'Escape' && $('#shotModal').classList.contains('on')) { $('#shotModal').classList.remove('on'); return; }
   if (e.key === 'Escape' && sel) { sel = null; draw(); }
   if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') { e.preventDefault(); $('#q').focus(); }
